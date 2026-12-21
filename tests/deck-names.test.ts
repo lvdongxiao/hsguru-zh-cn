@@ -203,11 +203,36 @@ test('translates current HSGuru shorthand names', () => {
 });
 
 test('translates deck names from the signed-in homepage', () => {
-  assert.equal(translateDeckName('Attack Druid'), '口德');
-  assert.equal(translateDeckName('Attack Druid Standard'), '口德 标准模式');
+  assert.equal(translateDeckName('Attack Druid'), '攻击德');
+  assert.equal(translateDeckName('Attack Druid Standard'), '攻击德 标准模式');
   assert.equal(translateDeckName('Attack Warrior'), '攻击战');
   assert.equal(translateDeckName("BUU Thal'ena DK"), '血邪邪萨安娜DK');
   assert.equal(translateDeckName('BUU Bwonsamdi DK'), '血邪邪邦桑迪DK');
+});
+
+test('translates Standard and Wild deck filter aliases as complete tokens', () => {
+  const expected = {
+    Handlock: '手牌术',
+    'Ursol Paladin': '乌索尔骑',
+    'Ashtongue Death Knight': '灰舌DK',
+    'XL Ashtongue Warrior': 'XL灰舌战',
+    'Ashtoungue Mage': '灰舌法',
+    'Beetle Druid': '甲虫德',
+    'Divine Questline Priest': '神圣任务牧',
+    'XL Divine SoU Quest Priest': 'XL神圣奥丹姆任务牧',
+    'Divine Spirit Priest': '心火牧',
+    'Golem Warrior': '魔像战',
+    'XL Illusionist Rogue': 'XL幻术师贼',
+    'Owl Druid': '猫头鹰德',
+    'Reveler Demon Hunter': '狂欢者瞎',
+    'STD CaprioDi Warrior': '标准CaprioDi战',
+    Handlocks: 'Handlocks',
+    'Ursola Paladin': 'Ursola骑',
+    'Owlet Druid': 'Owlet德',
+  };
+  for (const [source, translated] of Object.entries(expected)) {
+    assert.equal(translateDeckName(source), translated);
+  }
 });
 
 test('translates archetypes in signed-in filter dropdowns', () => {

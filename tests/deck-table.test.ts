@@ -51,7 +51,21 @@ test('translates only complete minute values in a duration context', () => {
 test('translates card labels by dbf id while preserving count, type and mana', () => {
   const names = { '127099': '火炮长' };
   const translate = (source: string, href = '/card/127099') =>
-    translateCardLabelByHref(source, href, names, dictionary);
+    translateCardLabelByHref(source, href, names, dictionary, {
+      Cannonmaster: '火炮长',
+    });
+  assert.equal(translate(' 2x Cannonmaster\n'), ' 2x 火炮长\n');
+  assert.equal(translate('1x Cannonmaster', '/card/999'), '1x Cannonmaster');
+  assert.equal(
+    translateCardLabelByHref(
+      '2x Example (Rank 1)',
+      '/card/1',
+      { '1': '示例（等级1）' },
+      dictionary,
+      { 'Example (Rank 1)': '示例（等级1）' },
+    ),
+    '2x 示例（等级1）',
+  );
   assert.equal(translate('2x Cannonmaster (1 mana)'), '2x 火炮长（1 费）');
   assert.equal(translate('  Cannonmaster (Minion)\n'), '  火炮长（随从）\n');
   assert.equal(translate('2x Cannonmaster (Minion)'), '2x 火炮长（随从）');
@@ -64,6 +78,11 @@ test('translates card labels by dbf id while preserving count, type and mana', (
   assert.equal(translate('1x Card (0 mana)'), '1x 火炮长（0 费）');
   assert.equal(translate('1x Card (10 mana)'), '1x 火炮长（10 费）');
   for (const source of [
+    '2x Cannonmaster - extra',
+    '2x Home',
+    '2x Card (Unknown)',
+    '2x Card (1 mana) extra',
+    '2X Card',
     'Card (1 mana) extra',
     'Card (1 mana',
     'Card (Unknown)',

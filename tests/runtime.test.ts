@@ -9,7 +9,7 @@ import {
   setupCardStorage,
 } from './helpers/card-localization';
 
-function setupRuntime(t: TestContext, cache?: unknown) {
+function setupRuntime(t: TestContext, cache?: unknown, path = '/') {
   const storage = setupCardStorage(t, cache);
   const { window: dom } = parseHTML(
     '<html lang="en"><body><main><a href="/card/1"><span class="card-name">Example Card</span></a></main></body></html>',
@@ -18,7 +18,7 @@ function setupRuntime(t: TestContext, cache?: unknown) {
   const menus = new Map<number, { caption: string; callback: () => void }>();
   let nextId = 0;
   const windowStub = {
-    location: new URL('https://www.hsguru.com/'),
+    location: new URL(path, 'https://www.hsguru.com/'),
     navigator: {},
     requestAnimationFrame: () => 0,
     setTimeout: () => 0,
@@ -35,10 +35,7 @@ function setupRuntime(t: TestContext, cache?: unknown) {
     HTMLImageElement: dom.HTMLImageElement,
     HTMLOptionElement: dom.HTMLOptionElement,
     NodeFilter: { SHOW_ELEMENT: 1, SHOW_TEXT: 4 },
-    // 此处聚焦菜单与异步加载；DOM 批次处理由独立测试覆盖。
-    MutationObserver: class {
-      observe() {}
-    },
+    MutationObserver: dom.MutationObserver,
     localStorage: { getItem: () => null, setItem: () => {} },
     GM_registerMenuCommand: (caption: string, callback: () => void) => {
       const id = ++nextId;
@@ -59,6 +56,7 @@ function setupRuntime(t: TestContext, cache?: unknown) {
     ...storage,
     document,
     applyResources,
+    menuLabels: () => [...menus.values()].map(({ caption }) => caption),
     clickMenu(text: string) {
       const menu = [...menus.values()].find(({ caption }) =>
         caption.includes(text),
@@ -80,6 +78,81 @@ test('imports the runtime module without browser or userscript side effects', as
   const runtime = await import('../src/runtime');
 
   assert.equal(typeof runtime.installHsguruZhCn, 'function');
+});
+
+test('observes individual attribute changes and restores the latest site values', async (t) => {
+  const runtime = setupRuntime(t, createCardCache(), '/profile/settings');
+  const { document } = runtime;
+  const input = document.createElement('input');
+  const image = document.createElement('img');
+  document.body.append(input);
+  document.querySelector('a')!.append(image);
+  await settle();
+  const localized = image.src;
+  assert.match(localized, /CARD_1\.png$/);
+  // 分批更改属性，确保每个属性都能单独触发翻译。
+  for (const attribute of [
+    'placeholder',
+    'aria-label',
+    'title',
+    'data-confirm',
+  ]) {
+    input.setAttribute(attribute, 'Home');
+    await settle();
+    assert.equal(input.getAttribute(attribute), '首页');
+  }
+  input.title = 'Decks';
+  image.alt = 'Example Card';
+  await settle();
+  assert.equal(input.title, '套牌');
+  assert.equal(image.alt, '缓存译名');
+  image.src = '/new-card.png';
+  await settle();
+  assert.equal(image.src, localized);
+  runtime.clickMenu('切换为英文');
+  await settle();
+  assert.equal(input.title, 'Decks');
+  assert.equal(image.alt, 'Example Card');
+  assert.equal(image.src, '/new-card.png');
+});
+
+test('shows the active local download date across cache reads, refreshes and language changes', async (t) => {
+  const now = new Date(2026, 0, 2, 0, 15).getTime();
+  t.mock.method(Date, 'now', () => now);
+  const runtime = setupRuntime(t, {
+    ...createCardCache(),
+    updatedAt: new Date(2025, 11, 31, 23, 50).getTime(),
+  });
+  const menu = '🔄 更新卡牌翻译数据';
+  const cached = `${menu}（拉取于 2025-12-31）`;
+  const refreshed = `${menu}（拉取于 2026-01-02）`;
+  assert.deepEqual(runtime.menuLabels(), ['🌐 切换为英文', menu]);
+  await settle();
+  assert.equal(runtime.requests.length, 0);
+  assert.deepEqual(runtime.menuLabels(), ['🌐 切换为英文', cached]);
+
+  runtime.clickMenu(menu);
+  assert.equal(runtime.menuLabels()[1], cached);
+  runtime.failNetwork();
+  await settle();
+  assert.deepEqual(runtime.menuLabels(), ['🌐 切换为英文', cached]);
+
+  runtime.clickMenu(menu);
+  runtime.completeNetwork(2);
+  await settle();
+  assert.deepEqual(runtime.menuLabels(), ['🌐 切换为英文', refreshed]);
+  runtime.clickMenu('切换为英文');
+  assert.deepEqual(runtime.menuLabels(), ['🌐 切换为中文', refreshed]);
+});
+
+test('omits the date when no card data could be loaded', async (t) => {
+  const runtime = setupRuntime(t);
+  runtime.failNetwork();
+  await settle();
+  assert.deepEqual(runtime.menuLabels(), [
+    '🌐 切换为英文',
+    '🔄 更新卡牌翻译数据',
+  ]);
 });
 
 test('a manual update during startup shares one download and applies its result once', async (t) => {

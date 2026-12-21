@@ -6,6 +6,7 @@ test('creates a complete empty translation resource snapshot', () => {
   const resources = createTranslationResources({ Home: '首页' });
 
   assert.deepEqual(resources.dictionary, { Home: '首页' });
+  assert.deepEqual(resources.cardDictionary, {});
   assert.deepEqual(resources.cardNamesByDbfId, {});
   assert.deepEqual(resources.cardTextsByDbfId, {});
   assert.deepEqual(resources.cardFlavorsByDbfId, {});
@@ -25,6 +26,7 @@ test('merges card resources while keeping interface translations authoritative',
   );
 
   assert.equal(resources.dictionary.Brawl, '乱斗模式');
+  assert.equal(resources.cardDictionary.Brawl, '争斗');
   assert.equal(resources.dictionary.Zilliax, '奇利亚斯');
   assert.equal(resources.cardNamesByDbfId['110446'], '奇利亚斯豪华版3000型');
 });

@@ -1,5 +1,39 @@
 import { translateDeckName } from './deck-names';
+import { lookupTranslation } from './lookup';
 import type { TranslationDictionary } from './text';
+
+const monthNames = [
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'May',
+  'Jun',
+  'Jul',
+  'Aug',
+  'Sep',
+  'Oct',
+  'Nov',
+  'Dec',
+];
+
+/** 仅在对局页收藏搜索结果中解释匹配来源和对局数。 */
+export function translateFavoriteSearchDetail(source: string): string {
+  return source
+    .replace(
+      /^(\s*)via (.+?)(\s*)$/,
+      (_, before, name, after) =>
+        `${before}匹配套牌：${translateDeckName(name)}${after}`,
+    )
+    .replace(/^(\s*)(\d+|\d{1,3}(?:,\d{3})+) games?(\s*)$/, '$1$2 局$3');
+}
+
+export function translateTwitchChannelLabel(source: string): string {
+  return source.replace(
+    /^(\s*)Twitch Channel ([\p{L}\p{M}\p{N}_]+)(\s*)$/u,
+    '$1$2 的 Twitch 频道$3',
+  );
+}
 
 /** 仅用于已确认的时长字段，避免把其他语境的 m 当作分钟。 */
 export function translateDurationValue(source: string): string {
@@ -15,13 +49,15 @@ export function translateDynamicText(
 
   if ((match = content.match(/^(.+?)(\s*[↑↓])$/))) {
     const translatedHeader =
-      dictionary[match[1]] ?? translateDynamicText(match[1], dictionary);
+      lookupTranslation(dictionary, match[1]) ??
+      translateDynamicText(match[1], dictionary);
     if (translatedHeader) return `${translatedHeader}${match[2]}`;
   }
 
   if ((match = content.match(/^(.+?) (\d+)\/(\d+)( - DeckBuilder)?$/))) {
     const name = match[1];
-    const translatedName = dictionary[name] ?? translateDeckName(name);
+    const translatedName =
+      lookupTranslation(dictionary, name) ?? translateDeckName(name);
     if (translatedName !== name) {
       const titleSuffix = match[4] ? ' - 套牌构筑器' : '';
       return `${translatedName} ${match[2]}/${match[3]}${titleSuffix}`;
@@ -49,8 +85,8 @@ export function translateDynamicText(
       DK: 'Death Knight',
       DH: 'Demon Hunter',
     };
-    const className = classAliases[match[1]] ?? match[1];
-    const translatedClass = dictionary[className];
+    const className = lookupTranslation(classAliases, match[1]) ?? match[1];
+    const translatedClass = lookupTranslation(dictionary, className);
     const translatedFormat = dictionary[match[2]];
     if (translatedClass && translatedFormat) {
       return `${translatedClass} - ${translatedFormat}`;
@@ -59,9 +95,26 @@ export function translateDynamicText(
   if ((match = content.match(/^(\d+) out of (\d+)$/))) {
     return `已选 ${match[1]} 张，最多 ${match[2]} 张`;
   }
+  if ((match = content.match(/^Best of (1|3|5|7|9|11|13|15)$/))) {
+    const games = Number(match[1]);
+    if (games === 1) return '一局定胜负';
+    const digits = '零一二三四五六七八九';
+    const total = games > 10 ? `十${digits[games - 10]}` : digits[games];
+    const wins = games === 3 ? '两' : digits[(games + 1) / 2];
+    return `${total}局${wins}胜`;
+  }
 
   if ((match = content.match(/^Choose from (\d+) deck archetypes?$/))) {
     return `从 ${match[1]} 种套牌类型中选择`;
+  }
+  if (
+    (match = content.match(
+      /^Wild matchups Archetyping is subpar \(better than before but not up to the standard of standard\)\s+Last Updated: ([A-Z][a-z]{2}) ([1-9]|[12]\d|3[01])(?:st|nd|rd|th)$/,
+    ))
+  ) {
+    const month = monthNames.indexOf(match[1]) + 1;
+    if (month)
+      return `狂野模式的套牌分类虽有改善，但准确性仍不及标准模式。上次更新：${month} 月 ${match[2]} 日`;
   }
   if ((match = content.match(/^Go to (.+)$/))) {
     const deckName = translateDeckName(match[1]);
@@ -94,6 +147,9 @@ export function translateDynamicText(
   }
   if ((match = content.match(/^Min ([\d,]+)$/))) {
     return `至少 ${match[1]} 局`;
+  }
+  if ((match = content.match(/^(Max|≤) (\d+|\d{1,3}(?:,\d{3})+) Dust$/))) {
+    return `${match[1] === 'Max' ? '最多' : '≤'} ${match[2]} 尘`;
   }
   if ((match = content.match(/^Top ([\d,]+)(k?)$/i))) {
     const value = Number(match[1].replaceAll(',', '')) * (match[2] ? 1000 : 1);
@@ -155,7 +211,7 @@ export function translateDynamicText(
     return `${match[1]} ${units[match[2].toLowerCase()]}前`;
   }
   if ((match = content.match(/^VS (.+)$/))) {
-    const opponent = dictionary[match[1]];
+    const opponent = lookupTranslation(dictionary, match[1]);
     if (opponent) return `对阵${opponent}`;
   }
   if ((match = content.match(/^([\d,]+) Games?$/))) {
@@ -193,6 +249,14 @@ export function translateDynamicText(
   }
   if ((match = content.match(/^Connections \((\d+)\/(\d+)\)$/))) {
     return `连接（${match[1]}/${match[2]}）`;
+  }
+  if (
+    (match = content.match(
+      /^(Blocked Users|My Submitted Reports|Moderation Notices) \((\d+)\)$/,
+    ))
+  ) {
+    const heading = dictionary[match[1]];
+    if (heading) return `${heading}（${match[2]}）`;
   }
   if ((match = content.match(/^Tier: (.+?) \| Ad Free: (.+)$/))) {
     return `等级：${match[1]} | 无广告：${match[2]}`;

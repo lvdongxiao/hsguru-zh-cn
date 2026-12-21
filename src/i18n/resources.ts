@@ -18,6 +18,7 @@ export function createTranslationResources(
 ): TranslationResources {
   return {
     dictionary: { ...cards?.dictionary, ...interfaceDictionary },
+    cardDictionary: cards?.dictionary ?? emptyDictionary,
     cardNamesByDbfId: cards?.namesByDbfId ?? emptyDictionary,
     cardTextsByDbfId: cards?.textsByDbfId ?? emptyDictionary,
     cardFlavorsByDbfId: cards?.flavorsByDbfId ?? emptyDictionary,

@@ -18,6 +18,8 @@ interface CardDictionaryCache {
 }
 
 export interface CardLocalization {
+  /** 当前数据成功拉取的时间，读取缓存时沿用原值。 */
+  updatedAt: number;
   dictionary: Record<string, string>;
   renderIdsByDbfId: Record<string, string>;
   namesByDbfId: Record<string, string>;
@@ -221,6 +223,7 @@ function localizationFromCache(
   source: 'cache' | 'stale-cache',
 ): CardLocalization {
   return {
+    updatedAt: cache.updatedAt,
     dictionary: Object.fromEntries(cache.entries),
     renderIdsByDbfId: Object.fromEntries(cache.renderIdsByDbfId ?? []),
     namesByDbfId: Object.fromEntries(cache.namesByDbfId ?? []),
@@ -295,6 +298,7 @@ async function fetchCardLocalization(
       console.warn('[HSGuru 中文助手] 卡牌翻译数据缓存写入失败。', error);
     }
     return {
+      updatedAt: nextCache.updatedAt,
       dictionary,
       renderIdsByDbfId,
       namesByDbfId,

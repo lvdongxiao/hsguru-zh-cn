@@ -1,4 +1,5 @@
 import { translateDynamicText } from './dynamic-rules';
+import { lookupTranslation } from './lookup';
 
 export type TranslationDictionary = Readonly<Record<string, string>>;
 
@@ -36,7 +37,8 @@ export function translateText(
 
   const content = match[2];
   const translated =
-    dictionary[content] ?? translateDynamicText(content, dictionary);
+    lookupTranslation(dictionary, content) ??
+    translateDynamicText(content, dictionary);
   return translated === undefined
     ? source
     : replacePreservingWhitespace(source, translated);

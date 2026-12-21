@@ -13,11 +13,22 @@ import {
   type CardLocalization,
 } from './data/card-dictionary';
 import { dictionary } from './i18n/dictionary';
+import { PageTranslator, translatableAttributes } from './i18n/page-translator';
 import { createTranslationResources } from './i18n/resources';
-import { PageTranslator } from './i18n/translator';
 import { findOutermostNodes } from './mutation-roots';
 
 const storageKey = 'hsguru-zh-cn:enabled';
+
+function cardUpdateMenuLabel(updatedAt?: number): string {
+  const label = '🔄 更新卡牌翻译数据';
+  if (!updatedAt || updatedAt > Date.now()) return label;
+
+  // 使用浏览器的本地日期，避免午夜附近的拉取时间被换算成另一天。
+  const date = new Date(updatedAt);
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${label}（拉取于 ${date.getFullYear()}-${month}-${day}）`;
+}
 
 /** 安装用户脚本运行时。模块导入本身不会修改页面或浏览器原型。 */
 export function installHsguruZhCn(): void {
@@ -83,17 +94,23 @@ export function installHsguruZhCn(): void {
     if (translationMenuId !== undefined) {
       GM_unregisterMenuCommand(translationMenuId);
     }
-    if (updateCardsMenuId !== undefined) {
-      GM_unregisterMenuCommand(updateCardsMenuId);
-    }
-
     translationMenuId = GM_registerMenuCommand(
       isEnabled ? '🌐 切换为英文' : '🌐 切换为中文',
       toggleTranslation,
     );
-    updateCardsMenuId = GM_registerMenuCommand('🔄 更新卡牌翻译数据', () => {
-      void updateCardTranslations(true);
-    });
+    registerCardUpdateMenu();
+  }
+
+  function registerCardUpdateMenu(): void {
+    if (updateCardsMenuId !== undefined) {
+      GM_unregisterMenuCommand(updateCardsMenuId);
+    }
+    updateCardsMenuId = GM_registerMenuCommand(
+      cardUpdateMenuLabel(appliedCardLocalization?.updatedAt),
+      () => {
+        void updateCardTranslations(true);
+      },
+    );
   }
 
   function showCardUpdateNotice(
@@ -161,6 +178,7 @@ export function installHsguruZhCn(): void {
         cardRenderIdsByDbfId = cardLocalization.renderIdsByDbfId;
         appliedCardLocalization = cardLocalization;
         translatePage();
+        registerCardUpdateMenu();
         console.info(
           `[HSGuru 中文助手] 已加载 ${Object.keys(cardLocalization.dictionary).length} 条卡牌翻译。`,
         );
@@ -226,7 +244,7 @@ export function installHsguruZhCn(): void {
       characterData: true,
       subtree: true,
       attributes: true,
-      attributeFilter: ['alt', 'aria-label', 'placeholder', 'src', 'title'],
+      attributeFilter: [...translatableAttributes, 'src'],
     });
 
     registerMenus();

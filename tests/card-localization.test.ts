@@ -4,9 +4,11 @@ import { loadCardLocalization } from '../src/data/card-dictionary';
 import { createCardCache, setupCardStorage } from './helpers/card-localization';
 
 test('uses a complete fresh cache and still fetches on manual refresh', async (t) => {
-  const storage = setupCardStorage(t, createCardCache());
+  const cache = createCardCache();
+  const storage = setupCardStorage(t, cache);
   const cached = await loadCardLocalization();
   assert.equal(cached.source, 'cache');
+  assert.equal(cached.updatedAt, cache.updatedAt);
   assert.equal(cached.dictionary['Example Card'], '缓存译名');
   assert.deepEqual(cached.namesByDbfId, { '1': '缓存译名' });
   assert.equal(storage.requests.length, 0);
@@ -22,6 +24,10 @@ test('uses a complete fresh cache and still fetches on manual refresh', async (t
   assert.equal(updated.source, 'network');
   assert.equal(updated.dictionary['Example Card'], '新译名');
   assert.equal(storage.writes.length, 1);
+  assert.equal(
+    updated.updatedAt,
+    (storage.writes[0] as typeof cache).updatedAt,
+  );
 });
 
 test('shares startup network loading with manual refresh and releases the task after success', async (t) => {
@@ -139,15 +145,17 @@ test('does not use a malformed cache as a network failure fallback', async (t) =
 });
 
 test('refreshes incomplete legacy cache and retains its usable data on failure', async (t) => {
+  const updatedAt = Date.now() - 86_400_000;
   const storage = setupCardStorage(t, {
     schemaVersion: 1,
-    updatedAt: Date.now(),
+    updatedAt,
     entries: [['Example Card', '旧缓存译名']],
   });
   const loading = loadCardLocalization();
   assert.equal(storage.requests.length, 2);
   storage.failNetwork();
   assert.deepEqual(await loading, {
+    updatedAt,
     dictionary: { 'Example Card': '旧缓存译名' },
     renderIdsByDbfId: {},
     namesByDbfId: {},

@@ -5,7 +5,12 @@ import {
   translateCardTextByHref,
 } from './card-text';
 import { splitDeckRunePrefix, translateDeckName } from './deck-names';
-import { translateDurationValue } from './dynamic-rules';
+import { matchFormLabels } from './dictionary';
+import {
+  translateDurationValue,
+  translateFavoriteSearchDetail,
+  translateTwitchChannelLabel,
+} from './dynamic-rules';
 import { createDeckRuneIcons, runeIconSelector } from './rune-icons';
 import {
   replacePreservingWhitespace,
@@ -23,12 +28,30 @@ const ignoredElementNames = new Set([
   'TEXTAREA',
 ]);
 
-const translatableAttributes = [
+export const translatableAttributes = [
   'alt',
   'aria-label',
+  'data-confirm',
   'placeholder',
   'title',
 ] as const;
+
+type TranslatableAttribute = (typeof translatableAttributes)[number];
+type CardDetailField = 'name' | 'text' | 'flavor' | 'keywords';
+
+const classIconNames: Readonly<Record<string, string>> = {
+  deathknight: 'Death Knight',
+  demonhunter: 'Demon Hunter',
+  druid: 'Druid',
+  hunter: 'Hunter',
+  mage: 'Mage',
+  paladin: 'Paladin',
+  priest: 'Priest',
+  rogue: 'Rogue',
+  shaman: 'Shaman',
+  warlock: 'Warlock',
+  warrior: 'Warrior',
+};
 
 const deckNameDropdownNames = new Set([
   'Archetype',
@@ -42,15 +65,23 @@ const deckNameDropdownNames = new Set([
 
 export interface TranslationResources {
   dictionary: TranslationDictionary;
+  cardDictionary: TranslationDictionary;
   cardNamesByDbfId: TranslationDictionary;
   cardTextsByDbfId: TranslationDictionary;
   cardFlavorsByDbfId: TranslationDictionary;
   cardKeywordDictionary: TranslationDictionary;
 }
 
-function isDeckNameNode(node: Text): boolean {
-  const element = node.parentElement;
-  if (!element) return false;
+function isStreamerName(element: Element): boolean {
+  return (
+    /^\/streamer-decks\/?$/.test(window.location.pathname) &&
+    element.matches(
+      'a.is-link[href*="twitch_id="], a[href*="twitch_id="] span.tw-truncate, a[href^="https://www.twitch.tv/"] > span:first-of-type',
+    )
+  );
+}
+
+function isDeckNameElement(element: Element): boolean {
   if (element.closest('.deck-title, .archetype-name')) return true;
   if (
     element.matches('main h1') &&
@@ -81,9 +112,11 @@ function isDeckNameNode(node: Text): boolean {
   );
 }
 
-function getCardDetailField(
-  element: Element,
-): 'name' | 'text' | 'flavor' | 'keywords' | undefined {
+function getCardHref(element: Element) {
+  return element.closest('a[href*="/card/"]')?.getAttribute('href');
+}
+
+function getCardDetailField(element: Element): CardDetailField | undefined {
   if (!/^\/card\/\d+/.test(window.location.pathname)) return undefined;
   if (element.matches('main h1')) return 'name';
 
@@ -124,10 +157,7 @@ export class PageTranslator {
   readonly #runeOwners = new WeakMap<Element, Text>();
   readonly #translatedAttributes = new WeakMap<
     Element,
-    Map<
-      (typeof translatableAttributes)[number],
-      { original: string; translated: string }
-    >
+    Map<TranslatableAttribute, { original: string; translated: string }>
   >();
 
   constructor(resources: TranslationResources) {
@@ -191,86 +221,130 @@ export class PageTranslator {
     if (
       !parent ||
       ignoredElementNames.has(parent.tagName) ||
+      parent.matches('select[name="default_sheet_id"] option') ||
+      isStreamerName(parent) ||
       parent.closest(runeIconSelector)
     )
       return;
 
     const previous = this.#translatedText.get(node);
-    const icons = this.#runeIcons.get(node);
-    if (
-      previous &&
-      node.data === previous.translated &&
-      (!icons || (icons.parentNode === parent && icons.nextSibling === node))
-    )
-      return;
+    let original = node.data;
+    if (previous && original === previous.translated) {
+      const icons = this.#runeIcons.get(node);
+      if (!icons || (icons.parentNode === parent && icons.nextSibling === node))
+        return;
+      original = previous.original;
+    }
 
-    const original =
-      previous && node.data === previous.translated
-        ? previous.original
-        : node.data;
     this.#removeRuneIcons(node);
-    const resources = this.#resources;
-    let translated = translateText(original, resources.dictionary);
+    const label = original.trim();
+    if (!label) return;
+
+    // 卡名可能与界面文案重名（如 Brawl）。资源加载前保留原名，避免缓存错误的界面译文。
+    const field = getCardDetailField(parent);
+    const href = parent.matches('.card-name') ? getCardHref(parent) : undefined;
+    let translated: string;
+    if (href || field === 'name') {
+      translated = translateCardTextByHref(
+        original,
+        href ?? window.location.pathname,
+        this.#resources.cardNamesByDbfId,
+      );
+      if (translated === original) return;
+    } else {
+      translated = this.#translateLabel(parent, original, label, field);
+    }
+
+    translated = this.#translateDeckText(node, parent, original, translated);
+    if (translated === original) return;
+    this.#translatedText.set(node, { original, translated });
+    node.data = translated;
+  }
+
+  #translateLabel(
+    parent: Element,
+    original: string,
+    label: string,
+    field: CardDetailField | undefined,
+  ): string {
     if (
-      translated === original &&
+      Object.hasOwn(matchFormLabels, label) &&
+      parent.closest('form#match-new-form')
+    ) {
+      return replacePreservingWhitespace(original, matchFormLabels[label]);
+    }
+
+    const resources = this.#resources;
+    const translated = translateText(original, resources.dictionary);
+    if (translated !== original) return translated;
+
+    if (
       parent.closest('#deck_stats_container table') &&
       ['duration', '时长'].includes(
         parent.nextElementSibling?.textContent?.trim() ?? '',
       )
     ) {
-      translated = translateDurationValue(original);
+      const duration = translateDurationValue(original);
+      if (duration !== original) return duration;
     }
-    if (translated === original) {
-      const countryCode = getCountryCodeFromElement(parent);
-      if (countryCode)
-        translated = translateCountryOption(original, countryCode);
+    const countryCode = getCountryCodeFromElement(parent);
+    if (countryCode) {
+      const country = translateCountryOption(original, countryCode);
+      if (country !== original) return country;
     }
-    if (translated === original && parent.matches('.card-name')) {
-      const href = parent.closest('a[href*="/card/"]')?.getAttribute('href');
-      if (href) {
-        translated = translateCardTextByHref(
-          original,
-          href,
-          resources.cardNamesByDbfId,
-        );
-      }
+    if (!field) return original;
+    if (field === 'keywords') {
+      return translateCardKeywords(original, resources.cardKeywordDictionary);
     }
-    if (translated === original) {
-      const cardDetailField = getCardDetailField(parent);
-      if (cardDetailField) {
-        translated =
-          cardDetailField === 'keywords'
-            ? translateCardKeywords(original, resources.cardKeywordDictionary)
-            : translateCardDetailTextByHref(
-                original,
-                window.location.pathname,
-                cardDetailField,
-                resources.cardNamesByDbfId,
-                resources.cardTextsByDbfId,
-                resources.cardFlavorsByDbfId,
-              );
-      }
-    }
-    if (isDeckNameNode(node)) {
-      const prefix = splitDeckRunePrefix(original);
-      // 原生 select 只能使用纯文本；HSGuru 的自定义菜单可正常展示图标。
-      if (prefix && !parent.closest('select, option')) {
-        translated = replacePreservingWhitespace(
-          original,
-          translateDeckName(prefix.name),
-        );
-        const runeIcons = createDeckRuneIcons(prefix.runes);
-        parent.insertBefore(runeIcons, node);
-        this.#runeIcons.set(node, runeIcons);
-        this.#runeOwners.set(runeIcons, node);
-      } else if (translated === original) {
-        translated = translateDeckName(original);
-      }
-    }
-    if (translated === original) return;
+    return translateCardDetailTextByHref(
+      original,
+      window.location.pathname,
+      field,
+      resources.cardNamesByDbfId,
+      resources.cardTextsByDbfId,
+      resources.cardFlavorsByDbfId,
+    );
+  }
 
-    this.#translatedText.set(node, { original, translated });
-    node.data = translated;
+  #translateDeckText(
+    node: Text,
+    parent: Element,
+    original: string,
+    translated: string,
+  ): string {
+    const favoriteOption = /^\/matchups\/?$/.test(window.location.pathname)
+      ? parent.closest(
+          '#favorite_archetype_search_results button[phx-value-archetype]',
+        )
+      : null;
+    if (!favoriteOption && !isDeckNameElement(parent)) return translated;
+
+    // 搜索结果中只有主名称与收藏参数一致，匹配来源和局数是独立的文案。
+    const label = original.trim();
+    if (
+      favoriteOption &&
+      favoriteOption.getAttribute('phx-value-archetype') !== label
+    ) {
+      return translated === original
+        ? translateFavoriteSearchDetail(original)
+        : translated;
+    }
+
+    // 原生 select 只能使用纯文本；HSGuru 的自定义菜单可正常展示图标。
+    const prefix = splitDeckRunePrefix(label);
+    if (!prefix || parent.closest('select, option')) {
+      return translated === original
+        ? replacePreservingWhitespace(original, translateDeckName(label))
+        : translated;
+    }
+    const icons = createDeckRuneIcons(prefix.runes);
+    parent.insertBefore(icons, node);
+    this.#runeIcons.set(node, icons);
+    this.#runeOwners.set(icons, node);
+    return replacePreservingWhitespace(
+      original,
+      translateDeckName(prefix.name),
+    );
   }
 
   #restoreTextNode(node: Text): void {
@@ -315,41 +389,15 @@ export class PageTranslator {
       return;
     }
 
+    let translations = this.#translatedAttributes.get(element);
     for (const attribute of translatableAttributes) {
       const value = element.getAttribute(attribute);
       if (value === null) continue;
+      if (value === translations?.get(attribute)?.translated) continue;
 
-      const previous = this.#translatedAttributes.get(element)?.get(attribute);
-      if (previous && value === previous.translated) continue;
-
-      let translated = translateText(value, this.#resources.dictionary);
-      if (
-        translated === value &&
-        (attribute === 'title' || attribute === 'aria-label')
-      ) {
-        const href = element.closest('a[href*="/card/"]')?.getAttribute('href');
-        if (href) {
-          translated = translateCardLabelByHref(
-            value,
-            href,
-            this.#resources.cardNamesByDbfId,
-            this.#resources.dictionary,
-          );
-        }
-      }
-      if (translated === value && attribute === 'alt') {
-        const href = element.closest('a[href*="/card/"]')?.getAttribute('href');
-        if (href) {
-          translated = translateCardTextByHref(
-            value,
-            href,
-            this.#resources.cardNamesByDbfId,
-          );
-        }
-      }
+      const translated = this.#translateAttribute(element, attribute, value);
       if (translated === value) continue;
 
-      let translations = this.#translatedAttributes.get(element);
       if (!translations) {
         translations = new Map();
         this.#translatedAttributes.set(element, translations);
@@ -357,6 +405,63 @@ export class PageTranslator {
       translations.set(attribute, { original: value, translated });
       element.setAttribute(attribute, translated);
     }
+  }
+
+  #translateAttribute(
+    element: Element,
+    attribute: TranslatableAttribute,
+    value: string,
+  ): string {
+    if (
+      attribute === 'data-confirm' &&
+      !/^\/profile\/settings\/?$/.test(window.location.pathname)
+    ) {
+      return value;
+    }
+    if (
+      attribute === 'placeholder' &&
+      element.id === 'match-invite-battletag' &&
+      value === 'Name#1234'
+    ) {
+      return '昵称#1234';
+    }
+
+    const resources = this.#resources;
+    if (attribute === 'alt') {
+      if (
+        element.tagName === 'IMG' &&
+        element.getAttribute('src') === `/images/icons/${value}.png` &&
+        Object.hasOwn(classIconNames, value)
+      ) {
+        return resources.dictionary[classIconNames[value]] ?? value;
+      }
+      const href = getCardHref(element);
+      if (href)
+        return translateCardTextByHref(value, href, resources.cardNamesByDbfId);
+    }
+
+    const translated = translateText(value, resources.dictionary);
+    if (
+      translated !== value ||
+      (attribute !== 'title' && attribute !== 'aria-label')
+    ) {
+      return translated;
+    }
+    if (
+      attribute === 'aria-label' &&
+      element.matches('a[href^="https://www.twitch.tv/"]')
+    ) {
+      return translateTwitchChannelLabel(value);
+    }
+    const href = getCardHref(element);
+    if (!href) return value;
+    return translateCardLabelByHref(
+      value,
+      href,
+      resources.cardNamesByDbfId,
+      resources.dictionary,
+      resources.cardDictionary,
+    );
   }
 
   #restoreElementAttributes(element: Element): void {

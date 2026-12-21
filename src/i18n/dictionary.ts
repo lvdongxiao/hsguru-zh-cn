@@ -1,15 +1,29 @@
 /**
  * HSGuru 界面精确匹配词典。
  *
- * 动态数字文案由 translator.ts 中的规则处理，卡牌名称由
+ * 动态数字文案由 dynamic-rules.ts 中的规则处理，卡牌名称由
  * HearthstoneJSON 数据在运行时补充。这里集中维护稳定的站点文案、
  * 炉石术语和版本名称。
  */
 export const dictionary: Readonly<Record<string, string>> = {
   // 通用操作
   Home: '首页',
+  'Skip to main content': '跳至主要内容',
+  'main navigation': '主导航',
+  'HSGuru Home': 'HSGuru 首页',
+  'Navigation Menu': '导航菜单',
+  'menu-item': '菜单项',
+  Notifications: '通知',
+  'Get instant browser alerts for matches & chat.':
+    '通过浏览器即时接收对战和聊天通知。',
+  Enable: '启用',
+  'Dismiss browser notification prompt': '关闭浏览器通知提示',
+  'No notifications yet.': '暂无通知。',
+  'View all notifications': '查看全部通知',
+  close: '关闭',
   Search: '搜索',
   Submit: '提交',
+  Apply: '应用',
   New: '新建',
   Delete: '删除',
   View: '查看',
@@ -25,6 +39,10 @@ export const dictionary: Readonly<Record<string, string>> = {
   Next: '下一页',
   Loading: '加载中',
   'Loading…': '加载中…',
+  'Connection lost': '连接已断开',
+  'Attempting to reconnect...': '正在尝试重新连接…',
+  'Something went wrong': '出错了',
+  'Hang in there while we get back on track...': '正在恢复，请稍候…',
   Grid: '网格',
   Table: '表格',
   'Grid View': '网格视图',
@@ -41,12 +59,22 @@ export const dictionary: Readonly<Record<string, string>> = {
   'Sort by Average Duration': '按平均时长排序',
   'Deck code': '套牌代码',
   'Crafting Dust': '合成所需奥术之尘',
+  'Arcane Dust': '奥术之尘',
+  'Missing Dust': '缺少的奥术之尘',
+  'Any Dust': '不限奥术之尘',
+  'All Owned (0 Dust)': '已集齐（0 尘）',
+  'Custom max...': '自定义上限…',
+  'Custom max missing dust': '自定义缺少的奥术之尘上限',
+  'You need a synced collection to filter decks by owned cards or missing dust.':
+    '请先同步收藏，再按已拥有的卡牌或缺少的奥术之尘筛选套牌。',
   games: '对局数',
   turns: '回合数',
   duration: '时长',
   'Search Archetypes': '搜索套牌类型',
   'Search Include cards': '搜索包含卡牌',
   'Search Exclude cards': '搜索排除卡牌',
+  'Search Include Cards': '搜索包含卡牌',
+  'Search Exclude Cards': '搜索排除卡牌',
   'Search Opponent Archetype': '搜索对手套牌类型',
   'No data': '暂无数据',
   'New!': '新功能！',
@@ -77,6 +105,11 @@ export const dictionary: Readonly<Record<string, string>> = {
   Green: '绿色',
   Red: '红色',
   'Privacy Policy': '隐私政策',
+  'Terms of Service': '服务条款',
+  'About HSGuru & YouTube': '关于 HSGuru 和 YouTube',
+  'PayPal Donation': '通过 PayPal 捐赠',
+  'Discord Community': 'Discord 社区',
+  'Twitch Channel D0nkeyHS': 'D0nkeyHS 的 Twitch 频道',
   'No ads & more': '无广告及更多权益',
   'Type or paste': '输入或粘贴',
 
@@ -155,9 +188,15 @@ export const dictionary: Readonly<Record<string, string>> = {
   Cards: '卡牌',
   'Hearthstone Cards': '炉石传说卡牌',
   Decks: '套牌',
+  'Standard Decks': '标准套牌',
+  'Wild Decks': '狂野套牌',
+  Matches: '对战',
   Meta: '环境',
+  'HS Meta': '炉石传说环境',
   Matchups: '对局优劣',
+  'HS Matchups': '炉石传说对局优劣',
   'Streamer Decks': '主播套牌',
+  'Streamer decks': '主播套牌',
   'Instructions for streamers': '主播使用说明',
   Esports: '电竞',
   Utilities: '实用工具',
@@ -197,6 +236,29 @@ export const dictionary: Readonly<Record<string, string>> = {
   Collection: '我的收藏',
   'All Players': '所有玩家',
 
+  // 对战列表与新建对战
+  'New match': '新建对战',
+  'New Match': '新建对战',
+  'Your matches': '我的对战',
+  'No matches yet. Create one and challenge a friend!':
+    '暂无对战。新建一场对战，邀请好友来挑战吧！',
+  'Best of': '最多局数',
+  'Deck format': '套牌模式',
+  'Match format': '赛制',
+  'Any/Other': '不限或其他',
+  Conquest: '征服赛制',
+  'Last Hero Standing (King of the Hill)': 'KOF 赛制（擂台制）',
+  'Last Hero Standing': 'KOF 赛制',
+  'Enforce card pool': '限制可用卡池',
+  'Unique classes': '套牌职业不得重复',
+  'Join link': '邀请链接',
+  'Get a link to send to anyone': '生成邀请链接，可分享给任何人',
+  'Challenge a battletag': '通过战网昵称邀请',
+  "They'll see it on their matches page": '对方会在自己的对战页看到邀请',
+  "Opponent's battletag": '对手的战网昵称',
+  'Card pool': '卡池',
+  'Create match': '创建对战',
+
   // 登录后的玩家资料页
   Leaderboard: '排行榜',
   'Leaderboard Region': '排行榜赛区',
@@ -208,6 +270,7 @@ export const dictionary: Readonly<Record<string, string>> = {
   Competitions: '赛事',
   Competition: '赛事',
   Qualifiers: '资格赛',
+  Leagues: '联赛',
   MTs: '大师巡回赛',
   Place: '名次',
   Score: '积分',
@@ -233,6 +296,7 @@ export const dictionary: Readonly<Record<string, string>> = {
   Timeways: '穿越时间流',
   'Black Empire': '黑暗帝国的统治',
   Bans: '禁牌后',
+  'Arcane Seal Nerf': '奥术封印削弱后',
   "Azeroth's Most Wanted": '艾泽拉斯头号通缉',
   'Day of Rebirth': '重生之日',
   'Emerald Dream': '漫游翡翠梦境',
@@ -274,6 +338,7 @@ export const dictionary: Readonly<Record<string, string>> = {
 
   // 登录后的个人设置页
   'Profile & Settings': '个人资料与设置',
+  'Creator Page (WIP)': '创作者主页（开发中）',
   'Country & Icon': '国家与图标',
   'Country Flag': '国家旗帜',
   'Select Country': '选择国家或地区',
@@ -315,6 +380,9 @@ export const dictionary: Readonly<Record<string, string>> = {
   'Twitch Integration': 'Twitch 集成',
   'Stream tracks automatically when connected.': '连接后自动追踪直播。',
   'Connect Twitch': '连接 Twitch',
+  'YouTube Channels (WIP)': 'YouTube 频道（开发中）',
+  'Connect one or more channels you own.': '关联一个或多个你拥有的频道。',
+  'Connect YouTube': '连接 YouTube',
   'Patreon Integration': 'Patreon 集成',
   'Link your account to unlock perks.': '关联账号以解锁权益。',
   'Connect Patreon': '连接 Patreon',
@@ -325,6 +393,82 @@ export const dictionary: Readonly<Record<string, string>> = {
   Streamed: '已直播',
   "Battlefy Slug (Open your profile, paste the URL, and I'll grab it)":
     'Battlefy 标识（打开你的个人资料，粘贴网址即可自动提取）',
+
+  // 通知偏好
+  'View notification history →': '查看通知历史 →',
+  'Browser Notifications': '浏览器通知',
+  'Receive instant browser alerts for challenges, match chat, and league pairings even when tabs are in the background.':
+    '即使标签页在后台，也能即时收到对战邀请、对战聊天和联赛配对的浏览器通知。',
+  'Status:': '状态：',
+  'Not enabled on this device': '此设备尚未启用',
+  'Enable Browser Notifications': '启用浏览器通知',
+  'Send Test': '发送测试通知',
+  'Auto-mark as Read': '自动标为已读',
+  'When opening the notification bell': '打开通知列表时',
+  'Automatically mark all unread notifications as read as soon as you open the bell dropdown.':
+    '点击铃铛打开通知列表时，自动将所有未读通知标为已读。',
+  'When opening the relevant page': '打开相关页面时',
+  'Automatically mark related notifications as read when you open the relevant page':
+    '打开相关页面时，自动将相关通知标为已读。',
+  'Notification Bell': '通知铃铛',
+  'Hide bell when there are no unread notifications': '没有未读通知时隐藏铃铛',
+  'Only show the notification bell in the navbar when you have unread notifications.':
+    '只有在收到未读通知时，导航栏才会显示通知铃铛。',
+  'Notification Preferences': '通知偏好',
+  On: '开启',
+  Off: '关闭',
+  'All In-app: On': '全部站内通知：开启',
+  'All In-app: Off': '全部站内通知：关闭',
+  'All Browser: On': '全部浏览器通知：开启',
+  'All Browser: Off': '全部浏览器通知：关闭',
+  'In-app: On': '站内通知：开启',
+  'In-app: Off': '站内通知：关闭',
+  'Browser: On': '浏览器通知：开启',
+  'Browser: Off': '浏览器通知：关闭',
+  'Match challenge received': '收到对战邀请',
+  'When another player challenges you to a match': '其他玩家向你发起对战邀请时',
+  'Match challenge accepted': '对战邀请已接受',
+  'When a player accepts your challenge or joins via your link':
+    '玩家接受你的对战邀请或通过你的链接加入时',
+  'Match challenge declined': '对战邀请已拒绝',
+  'When a player declines your match challenge': '玩家拒绝你的对战邀请时',
+  'Match abort or undo requested': '收到中止对战或撤销上一局的请求',
+  'When your opponent requests to abort the match or undo the last game':
+    '对手请求中止对战或撤销上一局比赛时',
+  'Match chat messages': '对战聊天消息',
+  Chat: '聊天',
+  'New messages in a match you are participating in':
+    '你参与的对战中有新消息时',
+  'League match paired': '联赛配对成功',
+  'When you are paired into a new league match': '系统为你匹配到新的联赛对手时',
+  'League bye awarded': '联赛轮空',
+  'When you receive a bye for a league round': '你在某轮联赛中轮空时',
+  'League match issue opened': '收到联赛对局问题反馈',
+  'When a player opens an issue on a match in a league you manage':
+    '你管理的联赛中有玩家报告对局问题时',
+  'Creator URL request reviewed': '创作者短链接申请已审核',
+  Creator: '创作者',
+  'When your requested creator short URL is approved or rejected':
+    '你申请的创作者短链接获批或被拒绝时',
+  'Chat moderation notice': '聊天管理通知',
+  'When a moderation action or chat restriction is applied to your account':
+    '管理员对你的账号采取措施或限制你聊天时',
+
+  // 聊天隐私与管理
+  'Chat Privacy, Blocked Users & Moderation': '聊天隐私、已屏蔽用户与管理通知',
+  'Blocked Users': '已屏蔽的用户',
+  'You have not blocked any users.': '你尚未屏蔽任何用户。',
+  'My Submitted Reports': '我提交的举报',
+  'You have not submitted any content reports.': '你尚未举报过任何内容。',
+  'Moderation Notices': '管理通知',
+  'No moderation notices on your account.': '你的账号暂无管理通知。',
+  'Your Chat Data (GDPR)': '你的聊天数据（GDPR）',
+  'Download a JSON copy of your chat messages, reactions, blocks, and moderation records, or erase all your chat messages (clears text, removes your name from them, deletes your reactions, and removes any chat message previews from notifications).':
+    '你可以下载包含聊天消息、表情回应、屏蔽记录和管理记录的 JSON 副本，也可以删除自己的所有聊天消息。删除操作会清空消息文本，从消息中移除你的名字，删除你的表情回应，并清除通知中的聊天消息预览。',
+  'Download Chat Data (JSON)': '下载聊天数据（JSON）',
+  'Delete All My Chat Messages': '删除我的所有聊天消息',
+  'Delete the text of all your chat messages? This cannot be undone.':
+    '确定要清空你发出的所有聊天消息的正文吗？此操作无法撤销。',
 
   // 模式、职业和排名
   Format: '模式',
@@ -382,6 +526,12 @@ export const dictionary: Readonly<Record<string, string>> = {
   'To contribute use': '贡献数据请使用',
   'or the': '或',
   Chart: '图表',
+  'Toggle winrate chart': '显示或隐藏胜率图表',
+  'Winrate vs. Popularity': '胜率与热度',
+  'Click a class in the legend to toggle':
+    '点击图例中的职业可显示或隐藏该职业的套牌',
+  'Winrate (%)': '胜率（%）',
+  'Popularity (%)': '热度（%）',
   'Post patch archetyping will be updated a couple days post patch':
     '补丁更新后，套牌分类将在数日内更新',
   'Card Stats': '卡牌数据',
@@ -426,6 +576,14 @@ export const dictionary: Readonly<Record<string, string>> = {
   'Reset Weights': '重置权重',
   'Popularity:': '热度：',
   favorite: '收藏',
+  Favorite: '收藏',
+  'Favorite archetype search': '搜索要收藏的套牌类型',
+  'Search archetype to favorite': '搜索要收藏的套牌类型',
+  'Favorite archetype...': '搜索套牌类型…',
+  'Clear archetype search': '清空套牌类型搜索',
+  'Matching archetypes': '匹配的套牌类型',
+  'No matching archetypes found': '未找到匹配的套牌类型',
+  'Wild archetyping is poor': '狂野模式的套牌分类不够准确',
   Result: '结果',
   Won: '获胜',
   Lost: '失败',
@@ -437,11 +595,18 @@ export const dictionary: Readonly<Record<string, string>> = {
   'Win - Loss': '胜 - 负',
   Links: '链接',
   'Last Played': '最近使用',
+  'Black Empire Cards': '“黑暗帝国的统治”卡牌',
+  'Includes BE Cards': '包含“黑暗帝国的统治”卡牌',
   'Violed Hold Cards': '紫罗兰监狱卡牌',
   'Includes VH Cards': '包含紫罗兰监狱卡牌',
   'Include Cards': '包含卡牌',
   'Exclude Cards': '排除卡牌',
   'Search Streamer': '搜索主播',
+  'Search streamers': '搜索主播',
+  'Legend Peak': '传说最高排名',
+  'Latest Legend Rank': '传说最新排名',
+  'Worst Legend Rank': '传说最低排名',
+  Live: '直播中',
   "# You really like to select a lot of stuff, don't ya you beautiful being! 🤎 D0nkey":
     '# 看来你真的很喜欢选择很多东西，真是个可爱的人！🤎 D0nkey',
 
@@ -549,4 +714,12 @@ export const dictionary: Readonly<Record<string, string>> = {
   'Blackrock Mountain': '黑石山的火焰',
   'Goblins vs Gnomes': '地精大战侏儒',
   'Curse of Naxxramas': '纳克萨玛斯的诅咒',
+};
+
+/** 新建对战的字段及摘要，避免改变版本筛选中的 Bans 和导航中的 Decks。 */
+export const matchFormLabels: Readonly<Record<string, string>> = {
+  Bans: '禁用套牌数',
+  Decks: '套牌数',
+  Enforced: '已限制',
+  Unique: '不可重复',
 };

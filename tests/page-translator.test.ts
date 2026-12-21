@@ -37,6 +37,269 @@ function setupDOM(t: TestContext, markup: string, path = '/decks') {
   return { document, translator, Event: dom.window.Event };
 }
 
+test('keeps match labels local and translates the changing summary without altering form values', (t) => {
+  const { document, translator } = setupDOM(
+    t,
+    `<main><nav><a>Decks</a><a>Bans</a></nav>
+    <form id="match-new-form" phx-change="validate" phx-submit="create">
+      <label for="match_ban_count"><span> Bans </span></label>
+      <input name="match[ban_count]" id="match_ban_count" type="number" value="1">
+      <label><span>Decks</span></label>
+      <select name="match[best_of]"><option value="5" selected>Best of 5</option><option value="15">Best of 15</option></select>
+      <select name="match[match_format]"><option value="lhs">Last Hero Standing (King of the Hill)</option></select>
+      <div id="summary"><span>Bans</span><span>1</span><span>Decks</span><span>4</span><span>Enforced</span><span>Unique</span></div>
+      <button type="submit">Create match</button>
+    </form></main>`,
+    '/matches/new',
+  );
+  const root = document.querySelector('main')!;
+  const original = root.innerHTML;
+  const form = root.querySelector('form')!;
+  const summary = form.querySelector('#summary')!;
+  translator.translate(root);
+  assert.equal(root.querySelector('nav')!.textContent, '套牌禁牌后');
+  assert.equal(form.querySelector('label')!.textContent, ' 禁用套牌数 ');
+  assert.equal(form.querySelector('input')!.value, '1');
+  assert.equal(form.getAttribute('phx-submit'), 'create');
+  assert.equal(form.getAttribute('phx-change'), 'validate');
+  assert.deepEqual(
+    [...form.querySelectorAll('option')].map((o) => [o.value, o.textContent]),
+    [
+      ['5', '五局三胜'],
+      ['15', '十五局八胜'],
+      ['lhs', 'KOF 赛制（擂台制）'],
+    ],
+  );
+  assert.deepEqual(
+    [...summary.children].map((e) => e.textContent),
+    ['禁用套牌数', '1', '套牌数', '4', '已限制', '不可重复'],
+  );
+  translator.restore(root);
+  assert.equal(root.innerHTML, original);
+  translator.translate(root);
+  summary.innerHTML =
+    '<span>Decks</span><span>9</span><span>Last Hero Standing</span><span>Any</span>';
+  translator.translate(summary);
+  assert.deepEqual(
+    [...summary.children].map((e) => e.textContent),
+    ['套牌数', '9', 'KOF 赛制', '任意'],
+  );
+  const invite = document.createElement('input');
+  invite.id = 'match-invite-battletag';
+  invite.placeholder = 'Name#1234';
+  invite.value = 'Name#1234';
+  form.append(invite);
+  translator.translate(invite);
+  assert.equal(invite.placeholder, '昵称#1234');
+  assert.equal(invite.value, 'Name#1234');
+  translator.restore(root);
+  assert.equal(invite.placeholder, 'Name#1234');
+  assert.equal(summary.firstElementChild!.textContent, 'Decks');
+});
+
+test('translates league filters without changing the BattleTag or option value', (t) => {
+  const { document, translator } = setupDOM(
+    t,
+    `<main><h1>Leagues#1234</h1><a href="#"><label><input type="checkbox" value="Leagues">Leagues</label></a></main>`,
+    '/player-profile/Leagues%231234',
+  );
+  translator.translate(document);
+  assert.equal(document.querySelector('h1')!.textContent, 'Leagues#1234');
+  assert.equal(document.querySelector('label')!.textContent, '联赛');
+  assert.equal(document.querySelector('input')!.value, 'Leagues');
+  translator.restore(document);
+  assert.equal(document.querySelector('label')!.textContent, 'Leagues');
+});
+
+test('restores settings after notification and moderation updates without changing controls or sheet names', (t) => {
+  const { document, translator } = setupDOM(
+    t,
+    `<main><select name="default_sheet_id"><option value="42">Chat</option><option value="46">On</option></select>
+    <span>Chat</span><button phx-click="toggle" phx-value-channel="browser">Browser: On</button>
+    <h3>Blocked Users (0)</h3>
+    <button phx-click="erase" data-confirm="Delete the text of all your chat messages? This cannot be undone.">Delete All My Chat Messages</button></main>`,
+    '/profile/settings',
+  );
+  const root = document.querySelector('main')!;
+  const [toggle, erase] = root.querySelectorAll('button');
+  const heading = root.querySelector('h3')!;
+  const original = root.innerHTML;
+  translator.translate(root);
+  assert.deepEqual(
+    [...root.querySelectorAll('option')].map((o) => o.textContent),
+    ['Chat', 'On'],
+  );
+  assert.equal(root.querySelector('span')!.textContent, '聊天');
+  assert.equal(toggle.textContent, '浏览器通知：开启');
+  assert.equal(toggle.getAttribute('phx-value-channel'), 'browser');
+  assert.equal(heading.textContent, '已屏蔽的用户（0）');
+  assert.equal(erase.textContent, '删除我的所有聊天消息');
+  assert.equal(
+    erase.getAttribute('data-confirm'),
+    '确定要清空你发出的所有聊天消息的正文吗？此操作无法撤销。',
+  );
+  assert.equal(erase.getAttribute('phx-click'), 'erase');
+  translator.restore(root);
+  assert.equal(root.innerHTML, original);
+  translator.translate(root);
+  toggle.textContent = 'Browser: Off';
+  heading.textContent = 'Blocked Users (12)';
+  translator.translate(root);
+  assert.equal(toggle.textContent, '浏览器通知：关闭');
+  assert.equal(heading.textContent, '已屏蔽的用户（12）');
+  translator.restore(root);
+  assert.equal(toggle.textContent, 'Browser: Off');
+  assert.equal(heading.textContent, 'Blocked Users (12)');
+});
+
+test('translates and restores the meta chart toggle and dynamically inserted legend hint', (t) => {
+  const { document, translator } = setupDOM(
+    t,
+    `<main><button phx-click="toggle_chart" phx-target="1" title="Toggle winrate chart"><span>Chart</span></button></main>`,
+    '/meta?format=2',
+  );
+  const root = document.querySelector('main')!;
+  const button = root.querySelector('button')!;
+  translator.translate(root);
+  assert.equal(button.title, '显示或隐藏胜率图表');
+  assert.equal(button.getAttribute('phx-click'), 'toggle_chart');
+  assert.equal(button.getAttribute('phx-target'), '1');
+
+  const chart = document.createElement('section');
+  chart.innerHTML = `<h2>Winrate vs. Popularity</h2><span> Click a class in the legend to toggle </span>`;
+  root.append(chart);
+  const original = chart.innerHTML;
+  translator.translate(chart);
+  assert.equal(chart.querySelector('h2')!.textContent, '胜率与热度');
+  assert.equal(
+    chart.querySelector('span')!.textContent,
+    ' 点击图例中的职业可显示或隐藏该职业的套牌 ',
+  );
+  translator.restore(root);
+  assert.equal(button.title, 'Toggle winrate chart');
+  assert.equal(chart.innerHTML, original);
+});
+
+test('restores deck filters and translates updated limits without changing filter values', (t) => {
+  const { document, translator } = setupDOM(
+    t,
+    `<main><a href="#"><span>Arcane Seal Nerf</span></a>
+    <div hidden><a href="/decks?format=2&amp;period=arcane_seal_nerf">Arcane Seal Nerf</a></div>
+    <a href="#"><span>Missing Dust</span></a>
+    <div x-data><a class="button">Opponent Archetype</a><a href="#" phx-value-value="Handlock"><span>Handlock</span></a></div>
+    <input name="max_missing_dust" placeholder="Custom max..." aria-label="Custom max missing dust">
+    <button>Apply</button></main>`,
+  );
+  const root = document.querySelector('main')!;
+  const original = root.innerHTML;
+  const [trigger, option, dust, , archetype] = root.querySelectorAll('a');
+  const input = root.querySelector('input')!;
+  translator.translate(root);
+  assert.equal(trigger.textContent, '奥术封印削弱后');
+  assert.equal(option.textContent, '奥术封印削弱后');
+  assert.equal(
+    option.getAttribute('href'),
+    '/decks?format=2&period=arcane_seal_nerf',
+  );
+  assert.equal(dust.textContent, '缺少的奥术之尘');
+  assert.equal(archetype.textContent, '手牌术');
+  assert.equal(archetype.getAttribute('phx-value-value'), 'Handlock');
+  assert.equal(input.getAttribute('placeholder'), '自定义上限…');
+  assert.equal(input.getAttribute('aria-label'), '自定义缺少的奥术之尘上限');
+  assert.equal(root.querySelector('button')!.textContent, '应用');
+  translator.restore(root);
+  assert.equal(root.innerHTML, original);
+  translator.translate(root);
+  const label = dust.querySelector('span')!.firstChild as Text;
+  label.data = '≤ 1,600 Dust';
+  translator.translate(label);
+  assert.equal(dust.textContent, '≤ 1,600 尘');
+  translator.restore(root);
+  assert.equal(dust.textContent, '≤ 1,600 Dust');
+});
+
+test('translates deck grid card counts and class icon alt text only in their own contexts', (t) => {
+  const { document, translator } = setupDOM(
+    t,
+    `<main><a href="/card/130790" aria-label="2x Witch's Apprentice"></a>
+    <a href="/deck/130790" aria-label="2x Witch's Apprentice"></a>
+    <img src="/images/icons/druid.png" alt="druid">
+    <img src="/images/icons/deathknight.png" alt="deathknight">
+    <img src="/avatar.png" alt="druid"><span>druid</span></main>`,
+  );
+  const root = document.querySelector('main')!;
+  const original = root.innerHTML;
+  const [card, deck] = root.querySelectorAll('a');
+  translator.translate(root);
+  assert.equal(card.getAttribute('aria-label'), "2x Witch's Apprentice");
+  assert.deepEqual(
+    [...root.querySelectorAll('img')].map((img) => img.alt),
+    ['德鲁伊', '死亡骑士', 'druid'],
+  );
+  assert.equal(root.querySelector('span')!.textContent, 'druid');
+  translator.replaceResources({
+    ...createTranslationResources(dictionary),
+    cardDictionary: { "Witch's Apprentice": '女巫的学徒' },
+    cardNamesByDbfId: { '130790': '女巫的学徒' },
+  });
+  translator.translate(root);
+  assert.equal(card.getAttribute('aria-label'), '2x 女巫的学徒');
+  assert.equal(deck.getAttribute('aria-label'), "2x Witch's Apprentice");
+  translator.restore(root);
+  assert.equal(root.innerHTML, original);
+});
+
+test('resolves card names independently of game modes after card data arrives', (t) => {
+  const { document, translator } = setupDOM(
+    t,
+    `<main><nav>Brawl</nav><h1> Brawl </h1>
+      <table><tr><td>Name</td><td>Brawl</td></tr></table>
+      <a href="/card/75" aria-label="2x Brawl" title="Brawl (Spell)"><img alt="Brawl"><span class="card-name"> Brawl </span></a>
+    </main>`,
+    '/card/75',
+  );
+  const root = document.querySelector('main')!;
+  const original = root.innerHTML;
+  const card = root.querySelector('a')!;
+  translator.translate(root);
+  assert.equal(root.querySelector('nav')!.textContent, '乱斗模式');
+  assert.equal(root.querySelector('h1')!.textContent, ' Brawl ');
+  assert.equal(card.textContent, ' Brawl ');
+  assert.equal(card.querySelector('img')!.alt, 'Brawl');
+  translator.replaceResources(
+    createTranslationResources(dictionary, {
+      dictionary: { Brawl: '绝命乱斗' },
+      namesByDbfId: { '75': '绝命乱斗' },
+      textsByDbfId: {},
+      flavorsByDbfId: {},
+      keywordDictionary: {},
+    }),
+  );
+  translator.translate(root);
+  assert.equal(root.querySelector('nav')!.textContent, '乱斗模式');
+  assert.equal(root.querySelector('h1')!.textContent, ' 绝命乱斗 ');
+  assert.equal(root.querySelector('td:last-child')!.textContent, '绝命乱斗');
+  assert.equal(card.textContent, ' 绝命乱斗 ');
+  assert.equal(card.querySelector('img')!.alt, '绝命乱斗');
+  assert.equal(card.getAttribute('aria-label'), '2x 绝命乱斗');
+  assert.equal(card.title, '绝命乱斗（法术）');
+  translator.restore(root);
+  assert.equal(root.innerHTML, original);
+});
+
+test('preserves whitespace in deck names and native rune options', (t) => {
+  const { document, translator } = setupDOM(
+    t,
+    `<div class="deck-title"> \nAttack Druid\t</div><div class="deck-title"><select><option> BUU Egg DK </option></select></div>`,
+  );
+  const original = document.body.innerHTML;
+  translator.translate(document);
+  assert.equal(document.querySelector('div')!.textContent, ' \n攻击德\t');
+  assert.equal(document.querySelector('option')!.textContent, ' 血邪邪蛋DK ');
+  translator.restore(document);
+  assert.equal(document.body.innerHTML, original);
+});
+
 test('translates and restores homepage badges, tooltips and dynamically added streamers', (t) => {
   const { document, translator } = setupDOM(
     t,
@@ -190,6 +453,92 @@ test('decorates detail headings, table cells, archetype links and filter options
   translator.restore(document);
   assert.equal(document.querySelectorAll(runeIconSelector).length, 0);
   assert.equal(option.textContent, 'BUU Egg DK');
+});
+
+test('translates asynchronously loaded favorite results without changing search or selection values', (t) => {
+  const { document, translator } = setupDOM(
+    t,
+    `<main><search aria-label="Favorite archetype search">
+    <label>Search archetype to favorite</label>
+    <input type="search" value="Warrior" placeholder="Favorite archetype...">
+    <button aria-label="Clear archetype search"></button></search>
+    <p>via Dragon Pirate Warrior</p></main>`,
+    '/matchups',
+  );
+  const root = document.querySelector('main')!;
+  const search = root.querySelector('search')!;
+  const original = root.innerHTML;
+  translator.translate(root);
+  assert.equal(search.getAttribute('aria-label'), '搜索要收藏的套牌类型');
+  assert.equal(search.querySelector('input')!.placeholder, '搜索套牌类型…');
+  assert.equal(search.querySelector('input')!.value, 'Warrior');
+  assert.equal(
+    root.querySelector('p')!.textContent,
+    'via Dragon Pirate Warrior',
+  );
+
+  const results = document.createElement('div');
+  results.id = 'favorite_archetype_search_results';
+  results.setAttribute('aria-label', 'Matching archetypes');
+  results.innerHTML = `<button role="option" data-archetype="Dragon Warrior" phx-click="toggle_favorite_from_search" phx-value-archetype="Dragon Warrior">
+    <div><div> Dragon Warrior </div><div>via Dragon Pirate Warrior</div></div>
+    <span> 2722 games </span><span>Favorite</span></button>
+    <button phx-value-archetype="XL HL Blood DK"><div>XL HL Blood DK</div><span>1 game</span></button>
+    <button phx-value-archetype="BUU Egg DK"><div>BUU Egg DK</div><span>1,600 games</span></button>`;
+  search.append(results);
+  const originalResults = results.outerHTML;
+  translator.translate(results);
+  const [warrior, wild, runes] = results.querySelectorAll('button');
+  assert.equal(results.getAttribute('aria-label'), '匹配的套牌类型');
+  assert.equal(warrior.getAttribute('phx-value-archetype'), 'Dragon Warrior');
+  assert.equal(warrior.getAttribute('data-archetype'), 'Dragon Warrior');
+  assert.equal(
+    warrior.getAttribute('phx-click'),
+    'toggle_favorite_from_search',
+  );
+  assert.equal(warrior.querySelector('div > div')!.textContent, ' 龙战 ');
+  assert.ok(warrior.textContent!.includes('匹配套牌：龙海盗战'));
+  assert.equal(warrior.querySelector('span')!.textContent, ' 2722 局 ');
+  assert.equal(warrior.lastElementChild!.textContent, '收藏');
+  assert.equal(wild.textContent, 'XL宇宙血DK1 局');
+  assert.equal(runes.textContent, '蛋DK1,600 局');
+  assert.equal(runes.querySelectorAll(runeIconSelector).length, 1);
+  translator.restore(root);
+  assert.equal(results.outerHTML, originalResults);
+  results.remove();
+  assert.equal(root.innerHTML, original);
+});
+
+test('translates streamer badges, filters and Twitch labels while preserving streamers and links', (t) => {
+  const { document, translator } = setupDOM(
+    t,
+    `<main><a href="/streamer-decks?black_empire=yes">Includes BE Cards</a>
+    <input placeholder="Search streamers" aria-label="Search streamers">
+    <abbr title="Legend Peak">Peak</abbr>
+    <a href="/streamer-decks?twitch_id=12" class="is-link">Live</a>
+    <a href="/streamer-decks?twitch_id=13"><span class="tw-truncate">Hunter</span></a>
+    <a href="https://www.twitch.tv/live" aria-label="Twitch Channel Live"><svg></svg><span>Live</span><span class="tw-uppercase"><span></span> Live </span></a>
+    <a href="https://www.twitch.tv/example" aria-label=" Twitch Channel 西陵珩 "></a>
+    <a href="/other" aria-label="Twitch Channel Other"></a></main>`,
+    '/streamer-decks',
+  );
+  const root = document.querySelector('main')!;
+  const original = root.innerHTML;
+  translator.translate(root);
+  const [filter, name, option, channel, localized, other] =
+    root.querySelectorAll('a');
+  assert.equal(filter.textContent, '包含“黑暗帝国的统治”卡牌');
+  assert.equal(filter.getAttribute('href'), '/streamer-decks?black_empire=yes');
+  assert.equal(root.querySelector('input')!.placeholder, '搜索主播');
+  assert.equal(root.querySelector('abbr')!.title, '传说最高排名');
+  assert.equal(name.textContent, 'Live');
+  assert.equal(option.textContent, 'Hunter');
+  assert.equal(channel.getAttribute('aria-label'), 'Live 的 Twitch 频道');
+  assert.equal(channel.textContent, 'Live 直播中 ');
+  assert.equal(localized.getAttribute('aria-label'), ' 西陵珩 的 Twitch 频道 ');
+  assert.equal(other.getAttribute('aria-label'), 'Twitch Channel Other');
+  translator.restore(root);
+  assert.equal(root.innerHTML, original);
 });
 
 test('decorates matchup row and column headers', (t) => {

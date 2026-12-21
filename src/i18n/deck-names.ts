@@ -1,6 +1,4 @@
-const exactDeckNameTranslations: Readonly<Record<string, string>> = {
-  'Attack Druid': '口德',
-};
+import { lookupTranslation } from './lookup';
 
 const phraseTranslations: ReadonlyArray<readonly [string, string]> = [
   ['End of Turnadin', '回合结束骑'],
@@ -47,6 +45,7 @@ const wordTranslations: Readonly<Record<string, string>> = {
   Exodia: '艾克佐迪亚',
   Highlander: '宇宙',
   Handbuff: '污手',
+  Handlock: '手牌术',
   Deathrattle: '亡语',
   Secret: '奥秘',
   Sneaky: '潜行',
@@ -122,6 +121,7 @@ const wordTranslations: Readonly<Record<string, string>> = {
   Astral: '星界',
   AtT: '穿越时间流',
   Basher: '怒袭甲龙',
+  Beetle: '甲虫',
   Blaze: '毁灭之焰',
   Boar: '野猪',
   Burnlock: '直伤术',
@@ -197,6 +197,7 @@ const wordTranslations: Readonly<Record<string, string>> = {
   CtA: '战斗号角',
   Deios: '戴欧斯',
   Discolock: '弃牌术',
+  Divine: '神圣',
   Egglock: '蛋术',
   Piglock: '野猪术',
   Impformant: '卧底小鬼',
@@ -240,12 +241,15 @@ const wordTranslations: Readonly<Record<string, string>> = {
   Nebula: '星云',
   Alex: '红龙',
   Ashtoungue: '灰舌',
+  Ashtongue: '灰舌',
   Broxigar: '布洛克斯加',
   Gnoll: '豺狼人',
   Garona: '迦罗娜',
   Azshara: '艾萨拉',
   Barnes: '巴内斯',
   Godfrey: '高弗雷',
+  Golem: '魔像',
+  Illusionist: '幻术师',
   "Il'gynoth": '伊格诺斯',
   Kingsbane: '弑君',
   Leoroxx: '莱欧洛克斯',
@@ -253,6 +257,8 @@ const wordTranslations: Readonly<Record<string, string>> = {
   Logosh: '洛戈什',
   "Mecha'thun": '机械克苏恩',
   "Ohn'ahra": '欧恩哈拉',
+  Owl: '猫头鹰',
+  Reveler: '狂欢者',
   Rivendare: '瑞文戴尔',
   Shudder: '沙德',
   "Sul'thraze": '苏萨斯',
@@ -276,6 +282,7 @@ const wordTranslations: Readonly<Record<string, string>> = {
   Raza: '拉兹',
   Toru: '托鲁',
   Tyrande: '泰兰德',
+  Ursol: '乌索尔',
   Vyranoth: '威拉诺兹',
   Wallow: '瓦洛',
   Wilted: '枯萎',
@@ -359,9 +366,6 @@ export function translateDeckName(source: string): string {
     }
   }
 
-  const exactTranslation = exactDeckNameTranslations[remaining];
-  if (exactTranslation) return `${exactTranslation}${formatSuffix}`;
-
   for (const [english, chinese] of classSuffixes) {
     if (remaining === english || remaining.endsWith(` ${english}`)) {
       remaining = remaining.slice(0, -english.length).trim();
@@ -386,7 +390,8 @@ export function translateDeckName(source: string): string {
   const translatedCore = remaining
     .split(' ')
     .map((word) => {
-      const translated = wordTranslations[word] ?? translateRuneToken(word);
+      const translated =
+        lookupTranslation(wordTranslations, word) ?? translateRuneToken(word);
       if (translated) hasTranslation = true;
       return translated ?? word;
     })
