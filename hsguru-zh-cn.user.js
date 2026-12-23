@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         HSGuru 中文助手
 // @namespace    https://github.com/lvdongxiao/hsguru-zh-cn
-// @version      26.3.2
+// @version      26.3.3
 // @description  为 HSGuru 网站提供简体中文界面
 // @author       lvdongxiao
 // @homepageURL  https://github.com/lvdongxiao/hsguru-zh-cn
@@ -748,51 +748,616 @@
     return translated === void 0 ? source : replacePreservingWhitespace(source, translated);
   }
 
-  // src/i18n/card-text.ts
-  function lookupCardByHref(href, valuesByDbfId) {
-    const dbfId = getCardDbfIdFromHref(href);
-    return dbfId ? valuesByDbfId[dbfId] : void 0;
-  }
-  function translateCardLabelByHref(source, href, namesByDbfId, dictionary2, cardDictionary) {
-    const name = lookupCardByHref(href, namesByDbfId);
-    if (!name) return source;
-    const counted = source.trim().match(/^(\d+)x (.+)$/);
-    if (counted && Object.hasOwn(cardDictionary, counted[2])) {
-      return replacePreservingWhitespace(source, `${counted[1]}x ${name}`);
+  // src/chart-labels.ts
+  var installedPrototypes = /* @__PURE__ */ new WeakSet();
+  function translateChartText(source, dictionary2) {
+    const interfaceText = translateText(source, dictionary2);
+    if (interfaceText !== source) return interfaceText;
+    const tooltip = source.match(/^(.+?)(:\s.*)$/s);
+    if (tooltip) {
+      const deckName = translateDeckName(tooltip[1]);
+      if (deckName !== tooltip[1]) return `${deckName}${tooltip[2]}`;
     }
-    const match = source.trim().match(
-      /^(?:(\d+)x )?[^\n]+? \((?:(\d+) mana|(Minion|Spell|Weapon|Location|Hero))\)$/
-    );
-    if (!match) return source;
-    const detail = match[2] !== void 0 ? `${match[2]} 费` : dictionary2[match[3]];
-    if (!detail) return source;
-    return replacePreservingWhitespace(
-      source,
-      `${match[1] ? `${match[1]}x ` : ""}${name}（${detail}）`
-    );
+    return translateDeckName(source);
   }
-  function translateCardTextByHref(source, href, valuesByDbfId) {
-    if (source.trim() === "") return source;
-    const localized = lookupCardByHref(href, valuesByDbfId);
-    return localized ? replacePreservingWhitespace(source, localized) : source;
+  function isHsguruChart(context) {
+    return Boolean(context.canvas?.closest?.('[phx-hook="ChartJs"]'));
   }
-  function translateCardDetailTextByHref(source, href, field, namesByDbfId, textsByDbfId, flavorsByDbfId) {
-    const fields = {
-      name: namesByDbfId,
-      text: textsByDbfId,
-      flavor: flavorsByDbfId
+  function installChartLabelTranslation(prototype, dictionary2, isEnabled) {
+    if (!prototype || installedPrototypes.has(prototype)) return false;
+    installedPrototypes.add(prototype);
+    const originalFillText = prototype.fillText;
+    const originalMeasureText = prototype.measureText;
+    const originalStrokeText = prototype.strokeText;
+    const localize = (context, text) => {
+      const source = String(text);
+      return isEnabled() && isHsguruChart(context) ? translateChartText(source, dictionary2) : source;
     };
-    return translateCardTextByHref(source, href, fields[field]);
+    prototype.fillText = function(text, x, y, maxWidth) {
+      const translated = localize(this, text);
+      if (maxWidth === void 0) originalFillText.call(this, translated, x, y);
+      else originalFillText.call(this, translated, x, y, maxWidth);
+    };
+    prototype.measureText = function(text) {
+      return originalMeasureText.call(this, localize(this, text));
+    };
+    prototype.strokeText = function(text, x, y, maxWidth) {
+      const translated = localize(this, text);
+      if (maxWidth === void 0) originalStrokeText.call(this, translated, x, y);
+      else originalStrokeText.call(this, translated, x, y, maxWidth);
+    };
+    return true;
   }
-  function translateCardKeywords(source, dictionary2) {
-    const match = source.match(/^(\s*)(.*?)(\s*)$/s);
-    if (!match || match[2] === "") return source;
-    const keywords = match[2].split(",").map((keyword) => keyword.trim());
-    const translated = keywords.map(
-      (keyword) => lookupTranslation(dictionary2, keyword)
+  function redrawHsguruCharts(root, liveSocket) {
+    const socket = liveSocket;
+    if (!socket) return 0;
+    let redrawn = 0;
+    for (const element of root.querySelectorAll('[phx-hook="ChartJs"]')) {
+      let view;
+      try {
+        view = socket.getViewByEl?.(element) ?? socket.main;
+      } catch {
+        view = socket.main;
+      }
+      const hook = view?.getHook?.(element) ?? Object.values(view?.viewHooks ?? {}).find((item) => item.el === element);
+      const chart = hook?.chart;
+      if (!chart?.update) continue;
+      chart.stop?.();
+      chart.update("none");
+      chart.draw?.();
+      redrawn += 1;
+    }
+    return redrawn;
+  }
+  function nudgeHsguruCharts(root, restoreLater) {
+    let nudged = 0;
+    for (const element of root.querySelectorAll('[phx-hook="ChartJs"]')) {
+      const container = element;
+      const width = container.getBoundingClientRect?.().width;
+      if (!width || width <= 1 || !container.style) continue;
+      const originalWidth = container.style.width;
+      container.style.width = `${Math.floor(width) - 1}px`;
+      restoreLater(() => {
+        container.style.width = originalWidth;
+      });
+      nudged += 1;
+    }
+    return nudged;
+  }
+
+  // src/clipboard.ts
+  var deckMarkerPattern = /^(?:# (?:Class|Format):|[A-Za-z0-9+/]{40,}={0,2})\r?$/m;
+  function translateCopiedDeckText(source) {
+    if (!deckMarkerPattern.test(source)) return source;
+    return source.replace(
+      /^(\uFEFF?[ \t]*###[ \t]+)(.*?)([ \t]*)(\r?)$/m,
+      (_line, prefix, deckName, trailing, cr) => `${prefix}${translateDeckNameWithoutRunes(deckName)}${trailing}${cr}`
     );
-    if (translated.some((keyword) => keyword === void 0)) return source;
-    return `${match[1]}${translated.join("、")}${match[3]}`;
+  }
+  function createHsguruDeckCopyText(deckName, deckCode, deckUrl) {
+    return [
+      `### ${translateDeckNameWithoutRunes(deckName)}`,
+      deckCode,
+      `### You can view this deck at ${deckUrl}`
+    ].join("\n");
+  }
+  function extractDeckCode(heading) {
+    const walker = document.createTreeWalker(heading, NodeFilter.SHOW_TEXT);
+    const matches = [];
+    let node;
+    while (node = walker.nextNode()) {
+      matches.push(
+        ...node.textContent?.match(/[A-Za-z0-9+/]{40,}={0,2}/g) ?? []
+      );
+    }
+    return matches.sort((a, b) => b.length - a.length)[0];
+  }
+  function findDeckHeading(trigger) {
+    let ancestor = trigger.parentElement;
+    while (ancestor && ancestor !== document.body) {
+      const headings = [...ancestor.querySelectorAll("h2")].filter(
+        (heading) => Boolean(extractDeckCode(heading))
+      );
+      if (headings.length === 1) return headings[0];
+      if (headings.length > 1) break;
+      ancestor = ancestor.parentElement;
+    }
+    const triggerRect = trigger.getBoundingClientRect();
+    return [...document.querySelectorAll("main h2")].filter((heading) => Boolean(extractDeckCode(heading))).sort((a, b) => {
+      const distanceA = Math.abs(
+        a.getBoundingClientRect().top - triggerRect.top
+      );
+      const distanceB = Math.abs(
+        b.getBoundingClientRect().top - triggerRect.top
+      );
+      return distanceA - distanceB;
+    })[0];
+  }
+  function getDeckUrl(heading) {
+    const currentUrl = new URL(window.location.href);
+    const deckLink = heading.querySelector('a[href*="/deck/"]');
+    const candidate = new URL(deckLink?.href ?? currentUrl.href, currentUrl.href);
+    if (!/^\/deck\/\d+/.test(candidate.pathname)) return void 0;
+    return `${candidate.origin}${candidate.pathname}`;
+  }
+  function showCopiedFeedback(button) {
+    document.querySelector("[data-hsguru-zh-copy-feedback]")?.remove();
+    const originalLabel = button.dataset.hsguruZhOriginalCopyLabel ?? button.getAttribute("aria-label") ?? "";
+    const originalBalloonPosition = button.dataset.hsguruZhOriginalBalloonPosition ?? button.getAttribute("data-balloon-pos") ?? "";
+    button.dataset.hsguruZhCopyButton = "";
+    button.dataset.hsguruZhOriginalCopyLabel = originalLabel;
+    button.dataset.hsguruZhOriginalBalloonPosition = originalBalloonPosition;
+    button.setAttribute("aria-label", "已复制");
+    button.removeAttribute("data-balloon-pos");
+    const restoreLabel = () => {
+      if (originalLabel) button.setAttribute("aria-label", originalLabel);
+      else button.removeAttribute("aria-label");
+      if (originalBalloonPosition) {
+        button.setAttribute("data-balloon-pos", originalBalloonPosition);
+      } else {
+        button.removeAttribute("data-balloon-pos");
+      }
+      delete button.dataset.hsguruZhCopyButton;
+      delete button.dataset.hsguruZhOriginalCopyLabel;
+      delete button.dataset.hsguruZhOriginalBalloonPosition;
+    };
+    const restoreAfterPointerExit = () => {
+      button.blur();
+      window.requestAnimationFrame(() => {
+        window.requestAnimationFrame(restoreLabel);
+      });
+    };
+    button.addEventListener("pointerleave", restoreAfterPointerExit, {
+      once: true
+    });
+    const badge = document.createElement("span");
+    badge.dataset.hsguruZhCopyFeedback = "";
+    badge.setAttribute("role", "status");
+    badge.setAttribute("aria-live", "polite");
+    badge.textContent = "已复制";
+    const rect = button.getBoundingClientRect();
+    Object.assign(badge.style, {
+      position: "fixed",
+      zIndex: "2147483647",
+      left: `${rect.left + rect.width / 2}px`,
+      top: `${rect.top > 44 ? rect.top - 36 : rect.bottom + 8}px`,
+      transform: "translateX(-50%)",
+      padding: "6px 12px",
+      border: "0",
+      borderRadius: "2px",
+      background: "rgb(16 16 16 / 95%)",
+      color: "#ffffff",
+      fontSize: "12px",
+      lineHeight: "1.2",
+      boxShadow: "none",
+      pointerEvents: "none",
+      opacity: "0",
+      transition: "opacity 180ms ease-out 180ms"
+    });
+    document.body.append(badge);
+    window.requestAnimationFrame(() => {
+      badge.style.opacity = "1";
+    });
+    window.setTimeout(() => {
+      badge.style.opacity = "0";
+      if (!button.matches(":hover")) restoreAfterPointerExit();
+      window.setTimeout(() => badge.remove(), 140);
+    }, 1200);
+  }
+  function installDeckCopyButtonTranslation(isEnabled, setClipboard) {
+    document.addEventListener(
+      "click",
+      (event) => {
+        if (!isEnabled() || !(event.target instanceof Element)) return;
+        const clipboardTrigger = event.target.closest(
+          "[data-clipboard-text]"
+        );
+        const clipboardText = clipboardTrigger?.getAttribute(
+          "data-clipboard-text"
+        );
+        if (clipboardTrigger && clipboardText) {
+          const translated = translateCopiedDeckText(clipboardText);
+          if (translated !== clipboardText) {
+            event.preventDefault();
+            event.stopImmediatePropagation();
+            setClipboard(translated);
+            showCopiedFeedback(clipboardTrigger);
+            return;
+          }
+        }
+        const button = event.target.closest("button");
+        if (!button) return;
+        const label = button.getAttribute("aria-label")?.trim();
+        const text = button.textContent?.trim();
+        if (!button.hasAttribute("data-hsguru-zh-copy-button") && label !== "Copy" && label !== "复制" && text !== "Copy" && text !== "复制") {
+          return;
+        }
+        const heading = findDeckHeading(button);
+        const deckName = heading?.querySelector(
+          'a[href*="/deck/"], a[href*="/archetype/"]'
+        )?.textContent?.trim();
+        const deckCode = heading ? extractDeckCode(heading) : void 0;
+        const deckUrl = heading ? getDeckUrl(heading) : void 0;
+        if (!deckName || !deckCode || !deckUrl) return;
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        setClipboard(createHsguruDeckCopyText(deckName, deckCode, deckUrl));
+        showCopiedFeedback(button);
+      },
+      { capture: true }
+    );
+  }
+  function installDeckClipboardTranslation(clipboard, isEnabled) {
+    if (!clipboard || typeof clipboard.writeText !== "function") return false;
+    const prototype = Object.getPrototypeOf(clipboard);
+    const target = prototype && typeof prototype.writeText === "function" ? prototype : clipboard;
+    const originalWriteText = target.writeText;
+    const translatedWriteText = function(text) {
+      return originalWriteText.call(
+        this,
+        isEnabled() ? translateCopiedDeckText(text) : text
+      );
+    };
+    try {
+      Object.defineProperty(target, "writeText", {
+        configurable: true,
+        writable: true,
+        value: translatedWriteText
+      });
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  // src/data/card-dictionary.ts
+  var cacheSchemaVersion = 6;
+  var cacheKey = "hsguru-zh-cn:card-dictionary";
+  var cacheLifetime = 7 * 24 * 60 * 60 * 1e3;
+  var dataBaseUrl = "https://api.hearthstonejson.com/v1/latest";
+  var pendingNetworkLoad;
+  function requestJson(url) {
+    return new Promise((resolve, reject) => {
+      GM_xmlhttpRequest({
+        method: "GET",
+        url,
+        timeout: 3e4,
+        onload(response) {
+          if (response.status < 200 || response.status >= 300) {
+            reject(new Error(`请求失败：HTTP ${response.status}`));
+            return;
+          }
+          try {
+            resolve(JSON.parse(response.responseText));
+          } catch (error) {
+            reject(error);
+          }
+        },
+        onerror: () => reject(new Error("卡牌数据网络请求失败")),
+        ontimeout: () => reject(new Error("卡牌数据网络请求超时"))
+      });
+    });
+  }
+  function buildCardDictionary(englishCards, chineseCards) {
+    const chineseNames = new Map(
+      chineseCards.filter(
+        (card) => Boolean(card.name)
+      ).map((card) => [card.id, card.name])
+    );
+    return Object.fromEntries(
+      englishCards.flatMap((card) => {
+        const chineseName = chineseNames.get(card.id);
+        if (!card.name || !chineseName || card.name === chineseName) return [];
+        return [[card.name, chineseName]];
+      })
+    );
+  }
+  function extractBoldPhrases(text) {
+    return [...text.matchAll(/<b>(.*?)<\/b>/gis)].map((match) => match[1]);
+  }
+  function normalizeKeywordPhrase(source) {
+    return source.replaceAll(" ", " ").replace(/[:：].*$/s, "").replace(/\s*[（(]\s*\d+\s*[）)]\s*$/u, "").replace(/\s*[+＋]\s*\d+.*$/u, "").replace(/\s+[-–—]\s*$/u, "").trim();
+  }
+  function buildCardKeywordDictionary(englishCards, chineseCards) {
+    const chineseCardsById = new Map(chineseCards.map((card) => [card.id, card]));
+    const entries = [];
+    for (const englishCard of englishCards) {
+      const chineseCard = chineseCardsById.get(englishCard.id);
+      if (!englishCard.text || !chineseCard?.text) continue;
+      const englishPhrases = extractBoldPhrases(englishCard.text);
+      const chinesePhrases = extractBoldPhrases(chineseCard.text);
+      if (englishPhrases.length !== chinesePhrases.length) continue;
+      for (let index = 0; index < englishPhrases.length; index += 1) {
+        const english = normalizeKeywordPhrase(englishPhrases[index]);
+        const chinese = normalizeKeywordPhrase(chinesePhrases[index]);
+        if (english && chinese && english !== chinese) {
+          entries.push([english, chinese]);
+        }
+      }
+    }
+    return Object.fromEntries(entries);
+  }
+  function buildCardRenderIds(cards) {
+    return Object.fromEntries(
+      cards.flatMap(
+        (card) => typeof card.dbfId === "number" ? [[String(card.dbfId), card.id]] : []
+      )
+    );
+  }
+  function buildCardNamesByDbfId(cards) {
+    return Object.fromEntries(
+      cards.flatMap(
+        (card) => typeof card.dbfId === "number" && card.name ? [[String(card.dbfId), card.name]] : []
+      )
+    );
+  }
+  function buildCardTextsByDbfId(cards) {
+    return Object.fromEntries(
+      cards.flatMap(
+        (card) => typeof card.dbfId === "number" && card.text ? [[String(card.dbfId), card.text]] : []
+      )
+    );
+  }
+  function buildCardFlavorsByDbfId(cards) {
+    return Object.fromEntries(
+      cards.flatMap(
+        (card) => typeof card.dbfId === "number" && card.flavor ? [[String(card.dbfId), card.flavor]] : []
+      )
+    );
+  }
+  function isStringEntries(value) {
+    if (!Array.isArray(value)) return false;
+    for (const entry of value) {
+      if (!Array.isArray(entry) || entry.length !== 2 || typeof entry[0] !== "string" || typeof entry[1] !== "string") {
+        return false;
+      }
+    }
+    return true;
+  }
+  function isValidCache(value) {
+    if (!value || typeof value !== "object") return false;
+    const cache = value;
+    return cache.schemaVersion === cacheSchemaVersion && typeof cache.updatedAt === "number" && Number.isFinite(cache.updatedAt) && cache.updatedAt >= 0 && isStringEntries(cache.entries) && isStringEntries(cache.renderIdsByDbfId) && isStringEntries(cache.namesByDbfId) && isStringEntries(cache.textsByDbfId) && isStringEntries(cache.flavorsByDbfId) && isStringEntries(cache.keywordEntries);
+  }
+  function readCardCache() {
+    try {
+      const cached = GM_getValue(cacheKey);
+      return isValidCache(cached) ? cached : void 0;
+    } catch {
+      return void 0;
+    }
+  }
+  function localizationFromCache(cache, source) {
+    return {
+      updatedAt: cache.updatedAt,
+      dictionary: Object.fromEntries(cache.entries),
+      renderIdsByDbfId: Object.fromEntries(cache.renderIdsByDbfId),
+      namesByDbfId: Object.fromEntries(cache.namesByDbfId),
+      textsByDbfId: Object.fromEntries(cache.textsByDbfId),
+      flavorsByDbfId: Object.fromEntries(cache.flavorsByDbfId),
+      keywordDictionary: Object.fromEntries(cache.keywordEntries),
+      source
+    };
+  }
+  async function loadCardLocalization(forceRefresh = false) {
+    if (pendingNetworkLoad) return pendingNetworkLoad;
+    const validCache = readCardCache();
+    const cacheAge = validCache ? Date.now() - validCache.updatedAt : Infinity;
+    if (!forceRefresh && validCache && cacheAge >= 0 && cacheAge < cacheLifetime) {
+      return localizationFromCache(validCache, "cache");
+    }
+    pendingNetworkLoad = fetchCardLocalization(validCache).finally(() => {
+      pendingNetworkLoad = void 0;
+    });
+    return pendingNetworkLoad;
+  }
+  async function fetchCardLocalization(validCache) {
+    try {
+      const [englishCards, chineseCards] = await Promise.all([
+        requestJson(
+          `${dataBaseUrl}/enUS/cards.collectible.json`
+        ),
+        requestJson(`${dataBaseUrl}/zhCN/cards.json`)
+      ]);
+      const dictionary2 = buildCardDictionary(englishCards, chineseCards);
+      const keywordDictionary = buildCardKeywordDictionary(
+        englishCards,
+        chineseCards
+      );
+      const renderIdsByDbfId = buildCardRenderIds(chineseCards);
+      const namesByDbfId = buildCardNamesByDbfId(chineseCards);
+      const textsByDbfId = buildCardTextsByDbfId(chineseCards);
+      const flavorsByDbfId = buildCardFlavorsByDbfId(chineseCards);
+      const nextCache = {
+        schemaVersion: cacheSchemaVersion,
+        updatedAt: Date.now(),
+        entries: Object.entries(dictionary2),
+        renderIdsByDbfId: Object.entries(renderIdsByDbfId),
+        namesByDbfId: Object.entries(namesByDbfId),
+        textsByDbfId: Object.entries(textsByDbfId),
+        flavorsByDbfId: Object.entries(flavorsByDbfId),
+        keywordEntries: Object.entries(keywordDictionary)
+      };
+      try {
+        GM_setValue(cacheKey, nextCache);
+      } catch (error) {
+        console.warn("[HSGuru 中文助手] 卡牌翻译数据缓存写入失败。", error);
+      }
+      return {
+        updatedAt: nextCache.updatedAt,
+        dictionary: dictionary2,
+        renderIdsByDbfId,
+        namesByDbfId,
+        textsByDbfId,
+        flavorsByDbfId,
+        keywordDictionary,
+        source: "network"
+      };
+    } catch (error) {
+      if (validCache) {
+        return localizationFromCache(validCache, "stale-cache");
+      }
+      throw error;
+    }
+  }
+
+  // src/data/class-emblems.ts
+  var classEmblems = {
+    deathknight: "data:image/webp;base64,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",
+    demonhunter: "data:image/webp;base64,UklGRugGAABXRUJQVlA4WAoAAAAQAAAALwAALwAAQUxQSJ8CAAAB38WgbSRH7+wX/pjvG4SIyM1X/pWVl/EYlEdCSOVW7lWeGQQjoRgyV8Nub0diVMjILaGwbdsGkp2O/09uj4jofyTQ/jeA+k4htwsS0LFtW5HknPt/ZERys5iZmS3JRFe2pqZhaALMzMxScVVixH/PSP4jiIgJYFNFT6wd3dhlLMzaN1x73dUXC9Pp7//88nuTiNuLhYV7n3rs6vORlYd7n9yDediOWqH95GsvXgLcHZAEvPj6c1jQFkIRrnn+sUu4BcRyx0T/wVfvJmkTKRZ33d4lITZVorznSVwbRHWuvYoUxBYVEv17uqzvsbzQAbFlyehvoJRA7FCGGbbCUvi/ZscSB9PgC27J90bs3APfEJbUtreH7wzXwXsYqJ6ffEsgQ+fb34LBtP70b1kWsXkTUYz/+waRpfHNW0rl5J3fZXl4nL7h6kxGXZGnUvsFQvfII8oDcU+vaf9Zy8nmqpuo/kFk4/3bqP4J+eBcR/FflLKBK5T/4mTrDBX/ETnHVnCydleDcqqdhozFodnZDM9oz20yJVuX/0U9GecDe3/F+egoH+Pg7zie/j+XZxL4eOzjSlVEWbiuquPRuFVUA2Uh610+K86mlI3kWYThKDCduczbykDejsfRm7mZxnVw7cxU/CfD3Sz5OIldK8S/Jzi4p/l8MnK0I8q9PQzAbT6dnR0I39G/f9H4AiEURakLl0vQ9morWoVYGWKg1z/XFdqKidFxDEFrIPmgW/V7UY42MYn9fRM463pqdztFEboBB61wkPj3931LjljfWlWrpJFd7rDoIIDmrx+/PWtqY2NXWEyzS1f1hlXJYhqdnP32+f+z6bTxzRbdk1m/6g667TLg89ODw6PR8cnpzHxLeLK6PyjLVhCe6vlsNhofT5rE2gBWUDggIgQAALAQAJ0BKjAAMAA+eTKRR6SjIaE43bwAkA8JbAC1GzQ9VIEqrUwCKXCvQRtgOfC9Bn+e3xD0K+kl/vX/M9Kq5ueDNVO0wNrltaSzGr6AGfB6m9gf9ZmSJ949MeFQxxxAaZzaa9CpfHFIhSxa+09jR4lkTvolI/BgTY7dIK4KF225TG/AJp2y/IxrsIErRsAA/v+S+fjFuibQ2wtTmF9+/eoxoHFcJTnhUf3jDT5WjYXglimrYm4Yhg5PempoZKcWMmNiv/H3GcplTXM76aSw8qIkA7/NkpwW5hOBk8/l1XcmDFj1Adn4d3uI1GHWvbN38rn+OY8fJG4vzNEf5cuGcYCZC3gPWVe1Hsai7TBUhk5LYyCttjPzUwFw+jMD0TLT5NDlUqPjwn8Clf1yY/v5AGjPdx6frNG4krfeuR8u7wgNOsmNdQ2CMaul2WTTv8PlNZf3K+b/FVfwBmT1qb/tClzpCb7arRivNjF8i+u9wc5gHv4N4eAEmZvoUTxUy25chvvAF0XynlfLXF0/YZq4fmxaLi4yBYBhC1jpjPO7eWUL6V81Zp3/39JPxNe8IPQZed7nQKxRsfX62BrUOdwI5+KXlDPtdlwz2yrKxq/L1zLjmS4EAPKOjf77WZnuocVeqtsCumxDPTHyrNqn54XIfoHQtvUI0FHjjSXXkkOlZM1/1e4S9wAj/mWccts/jsT/R0ffDxZpYbx2PXuqU6LBW5FMwkU9oRf4/4/wBqbFQ81jNTtgj4kI0w61yaVxyiukh0bODFxe53ZVGiwFyQHp3/pRscgk9PnknIkacBvq1ERFTVVail3wdqyMo3sS85fDGHtnAdrgJ+Ix4OtdVYjaHzVsgRiNoikU3JeV3G0v1wbokHD1CEcdWMAMlECLL2qwIf6Z6M3+SB+Kp88mHm/Z83MPhodarcAACaYLh6rM1ReP2i1JRGfXlA2i/fHOwGdv/twnRAz14nxI76tqrYa258/YTixHuBIBkyV6ieNz2FgzB7Y6nfgWvJ9nCvbkFxHFvzmTPzT/vbu2t4UpJTJpLtPkiQJb+bFhesjPaaZiD5Eb2jLR1fjqGJtNCDYoZOnDDT6sdjDbXBbErXUhL02EDfprKqjWvNgplr3m14w8r2gJLqQqFHS73xXf+dnxyL/cxOi+WwZCjXyTgIf6mNRedfty3KP50LsP4trpHuWINl/xgg9rK7ak9kaofP2S4Z7CtV+i418L30IGe/cqyaQpcIcS5Eu3xmmCjvpC2iRgvjwZ96DrZryzijngjBu3SI7Ypuse6XNSGBM53Bpl2u/K70IW8sc2XHNgalvZdiumgMJgs2hRoCGKQ2sWd7+P62n9p78S9KH4nmrcasYYZU1Rb0AGBjhHuQFdc2eWtmB71PehHYXyYHJnJfo+4nGeEZZyAAAA",
+    druid: "data:image/webp;base64,UklGRr4GAABXRUJQVlA4WAoAAAAQAAAALwAALwAAQUxQSKMCAAABz+WgjSRHOlff8QcdPjCIiDz8ny+VO+RTTPOKsyBZKgbzqJK5clKDuJRHM6+JTXkmFLZt20Cy0/H/ye0REf2PBNr/BlDfORC7IAEd27ZVW9Wca+9zD9dwd5cIItfIInKKCV8qYJG7+3OX42evhV7ZJYiICcC4ThoA6cCZZQUAODVMnok0/vjl4wd3Db1Ksbb4/8+/IohMiono3kfXTx8mRtz68/lhBOEkKIkcfPrkugPU+A6DEFcfPTuGwAmI9+euXXIIJDGiqeLInYdiMg6d9C6egakQ4zoEHLpyFGNJ98AQKsQkhYrjh0YzE9cFiImLosfRaAFKTNdK2HtUbQ2CqS/PwN6hbVgoYVMj/ltzCsBqzC7AMHVz+AYA2FQrv4OIUPHn51CwqL9bE4sBwGfrznwx8x0MUar7+wW0s/3FjGgcIF5u+G651SUiVdyA9tZyZ4yEOHdcuyuBiJXYdRbpHCNSfwb+f8QDwwF0/icZDTF0foaIOd3h/ouL4oJFpYagUTWttQEWjSFrrWgQL7FibZXHYxJmranW4gE2/nNVvmqMxfDPnOTNcgaLhPgxsyyh74BRKOe/lbb0qfSJSL/4z7REJ1gCRqCy+FmoUalKmRIREp/82wYEVTRZh9ML/O4TLQ2qIWieAZyWW/l4LQ8ALLSVrlfEdIn8xR9FaXi7KYpypeR0wA++yDPF24RPEg4PDgBOyIBWk0QE7xUR9nfs20XjREywUXpH4v0G6qDvh3sE4FgG2MKmmRhGJTXtppJ2B4QSfI/BRDA/s66tEWOq+E7HNUj3ETB7Bwlg8Y9/86YOhnGNFKG01ZFDh/oe72635/79dr7OKzVMVkMI/e7Onbt7CczqfHl5eXN7K2uCYbJmqm2/m3rvSQt1VTdFuVkEw8gAVlA4IPQDAACwEACdASowADAAPnkykUekoyGhON28AJAPCWwArDK9gslTNkvZ7SHoA2xfPOegD/jb6rvIX+MrcfgP5Nf258aLJkCOL9QWpGrFx0ehbnj+p/YP/WtkobjGRi8Io6h7cutbR0j1zZ0eVdFR+5zlZYvSsWg1/+uF0rvyLXgtEBRO10m/He7s95Tdn0Xx3CgAAP7/h/nyKtTA083pkT1w1LrEN5F4C2eVjFoPrrz797o33Zo0U06eiWA0I7kLzs0hk731TAOJ7v9qC3on8mJ2yLIu+6Bzde/fvg7/gZKISNQ2F3hTkhLoz3fRyBWXOj5awMkmO8O2QPARNrnP2FHYHFYh13CXKhy5d9/P/J+72sMiVrfS/w177KKirzmt9xauhuvDYm9JcS/g1CFvKi9v/uaTy0x/wgKhjI4qDp/xzDQT3f16IdlzNzY935uZBxaLaf8vZbVBPi/NeQmUyQ5fTN1p0cl4sp7ZsJFYqrRS9CzHIvY/yhW3yR6UrW6pNLqSZbbv77WOfW0/t/rfq76H2KF6DZk85a+XdAbJnQQlenEITZG9MeRdF/qR61qgFBGdtalWp8v966U/7RUsfuC2gOL+XYwSSUlBrSbD0BtGuSSwHy8FPKUCNninNnkK2+Yt5Xo6a6w8xgxT0MjLYhsv7YmyXkYpPay5RMvoUjwJd1pKo8UGupbo1iBX06FMAU9/FP8S6b9AKIt8ej4OL7OMuc0NRfkmVqVJvmwMOfwiDKED+akkpTvE05WsANQus/hDI/9/L9/Cdm9BMgHRNVZdrwD2VC5nL7n8D2YlaFxKCGMxXyrELpH8ANHu9lwcx0zBU2w+bp7cOkFLFqg1+CHPXVrHlZ4dMKCVBwqRQ3c1ZVw3bN9Xts6nd2u1eTt0GzjNkNW/1jKPpJM5pX2HRHJfKTpn9Lrvp3J2kl+AgSdNs/KoRPz0s5n1cfbn3ruwOKd2rW42SIPOpFAAMDu4VSzkK5PUdzdnLlMETR3hyvrdGzeJmQcvW2dkS9VwiFpzJ6Ltn1d3N4u8xyevoqSMXWrdKVJxuPQZNkmS17MArPrmvGex+jUZuI3DwNwCZdZLvCKORVOzIkvx05dFdmYkagGEryI+bzoarpknFDmFwasI+mInMwbv1ZKidkJvJ64EPxBdcupzejLdGXj2KFf82aiCTB3BYsk4+gAqmaIZoJPwZZ42LZj5WNT7m734etIcyHKUuhLP8oiNAkFepRIRDMNIAvZA6egCjZAuYVbCfvnjtMvWTYFxwtfHobx2Y9++zJ2wai9D68OnzsvDzSyASgIpYQKANjamGE/KUTN0DBtfuvL+fUHfO5H4utjqmHQPDEBewgiE4AAA",
+    hunter: "data:image/webp;base64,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",
+    mage: "data:image/webp;base64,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",
+    paladin: "data:image/webp;base64,UklGRvAGAABXRUJQVlA4WAoAAAAQAAAALwAALwAAQUxQSJ4CAAAB/+WgjSRHOtfM8QedPiCIiDz8ZbznWd7yTNAQLbkKQ1ookVq5cromaIwlWzHW54TCtm0byHbS+f/FOSKi/2FDMiVAcwd80nwblCTbVh07e5/7QFwMrY9mZmbqOtzyGD0EHgEzMxRzPZD07t0NhUrSHUFETABmddYIQO4UhgDgEIT5M7ExNu64sbHZSwLKw53ffjny3jg3l/j+S8/es93CdL/z82s5vM3HUq689c6LXUASKIAk8Nq7b+cAZ6NL3Y2nHunCk8R0ScBdrz4PbzOZ5fffBLwRszov3PV4B5yBrru9AW/EPF2AXRtglrQPkJi3NegYdAU5jSBigQTCCJoSvD8HsfCzE2pCodHuJbQw4kfvBCCM9O8RhIUHd/4pJprR4S8gIhR+/YoeVvqvD00xwPCJDEnxzzeI1PPb9+nzy892GOKQG73XWLt9axsWB332ItAdXGNApMRdKz5b3Ua0xOYNtFa7YDTq3Il8qYd4hQ2kvRSMaAVpDiHijiUJomZiikviGIypERohXuLE+6qCYmJT14hWHP8rX19GhMN/XFUexPTvnivrw4KKxOGbYaha7GRiFAGbdXJSWMYeo6AGnTIpKmZNaiEGcakwDYcghikjIHqhSIJvQsN6lIILC+QuBUlhzHJMLcy04yVA8uN6dDzEggnbOVEAAPlRNSqPuBiBv+1qrAnQpZmz3nqX4pxEVHCpEVNpYKe9sgSA85ChqBNnuCIJ9Ltp3skJcAYFw/DgFCJ5BUDKW13HLE8BAeCEABL+/99P1EjCDC5PcxfGWlslphLQ2e/f/zMcjgNmpxmZaDRY3uzl7YQQ6ouzg+KX42o4DJgHBDVN6LeydjtzJo3hXT44O78cNZrHpHwYd/rtPDWCAeg4s7OqkXBVVlA4ICwEAADwEQCdASowADAAPnEoj0ekoqEhPGCQDglsAKwywdCmbz1B7vaZ9BW2U57f0Gbwz6AHSV/5f/o+ljd0nzPwV8Ln8a23ef8GUwVwF3m1sPxzz4egZne+mvYI/mH9o34f9jnSQMi9iSg+XziPHhMpAtf8BtbyZeqnybYueMv5p8qzy2DSFC3Ae3wVPewYgj9migmKlDpvl/nQAAD+/4f5+MXAzSQyLDKK4wmbF5hj/VUl8+6xAlQbNrvfILpSo6FY/z1SB8vC8BmTZATahT/zKAJeZNszkzNnvcf6zt7u1dv6q6oGXck3/GCiQXomY2inl8fS0XTHNyAhJZTbT3XxtdwJtl4MemJA4MHhVRXE+6OOO2Riqyf4iw8hL7BjPuSc24dxtHwVvMNF51pREvXrT1QCB3mbVWP37OS/+dlssFjzMM4yPt+BXfMGOoIBAvBwJIY8peXKFzsIh9a1PU4SuG/xj4l5tlPVYsj3ftL4wMiFpJnez+H5rwvNUDj16LWm+nQZ55pksaary1Y1kd4HfbBqzOxPP2WZRWn7ZOBl32JvdLsd5Ykx8M680GhIAKQiuo4ctQfbeS5T0+u7h52/Y8//PqxbrZ/3vHq2hjePxIwTZsN8LHctG/HCOSMzD+aIgfYc+TebsYiYWd6B8MppoITpdTaW9IAcZ2k7a7yQBxkdsa8f+5FnWVXUijtN46CE8WvlnRo1aG5wljx+t4gMbsPSTULCGl4dr5eVrYHCTncD2Va0F3UFKuRyfoyW0tET0KAIPVEwcT2L4l7+9D0Co11m3550iIzHR6lZRLcAKYj8p53xfBQvKpNXq4y+T4ve3toKPH0NaR+zWDI0/oqpCK5F7Pe6pgB/GNxYyDBupMP0rVNvH0yac8cXLrUraujPQjOIZhXvTOMfqoTTPGbO8pKz1EqlMo9pf9IL5z4LWHmlir/mtediXk2VFl8LoO7l4NezDY+x+wP3bIDi51uesc7TWnUmb0S/8GFX7PfrEOjflcGRPQF4BnsoiWOas8r97RVxf1OxoHXoU7RaonBprTIEXc2z/uxfBdCdYdqL+xGT5/h35WOAIz/1tR+jg5Tf4GvufVq5/iRFdZSXaGmLUGZ+QPGfjcL2HJS1f8sxOikrL0Wksd3El0T5R6ehC5nL6T6oP6LETnW6zT84t9XAUeikV7yM9YfY/KTHE8sw8ejYkZGhfenHrcFhuDYY5MBI6i9DpdeSvu09HWJDdy+bVGYIzNKX4lBTmKnMNzfhiIoRQ/9Rl14uTkCNqw59Xbvb77unsSrEK0cjbtdzd2CZHTWrJum8wOOubSS0Qaq3cUfoqDcN4an75Ec+IhEOpIJEntu8ZNVBxpaMKlXnwCCSQnL+g1ivr4vWRLA0ippwqDYNCQHiWdUSa1Nq/KUXwYVQFR03fxSOpbwNGMnAAAA=",
+    priest: "data:image/webp;base64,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",
+    rogue: "data:image/webp;base64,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",
+    shaman: "data:image/webp;base64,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",
+    warlock: "data:image/webp;base64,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",
+    warrior: "data:image/webp;base64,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"
+  };
+
+  // src/data/rune-images.ts
+  var runeImages = {
+    B: "data:image/webp;base64,UklGRkoEAABXRUJQVlA4WAoAAAAQAAAALwAALwAAQUxQSPsBAAABCQVt20iqHP6k78EQ0f/YVHOgCqoPQyCQtL/5BBGRNAAE4b9dQMQEpNza2hxJ+b6q6tF6ZnddtMoAfz1kDiSASRAkQA4yBg4mBx9by9G6u+tDjKjqCCJiAiShYaFoBF8k1m4/e/7kjCwKvb1459H56QwqhvyPClGCGwrFTPqbBDQEei2yAN6vtsTOHBMplvyPRNhvPnrENu1J+RD5XjMOc79dEQen+YQRhKEVjqT7YX0421UNx/tulaGy7XyBgEw300AabYWgsl9NEDZ9E8EH1QDKtjOEX2eLY6RJ6hFeSL7xCLTVhsKBxEnlIHk/BhF3g9Uh040QWyp/574mulAskL5TEgBCfgiiiGttAGC5ylFMofJOYO3C66cDFoE8fXtugNq1x7dMIYD84YVESk6uVhOoCEn5QtMCNNXFb4rxNJxaEgAcMEgRPeuSRvjfQHVbguI4NiRit3KuRgCjDGcSDrXgIEXErENjDgPY9A4K5Vj3Ig6XN6sZwUDDOYSj6YhehqBZh2IA0LCFBDrOsSYETrmcCjxqOKdnIDmi43Fk2jUwQmjSN6w7zPkaoio189FBHC2QMwaQwHezfZsOaIW4hugkya4kr3ghulLOf2nH7yU840ElqJ2BaVeyQhENVDeJ8xUIBdXWTN+8X/icRQGS2Yepp1BcLT5tEBoAVlA4ICgCAABwCwCdASowADAAPo06k0elI6GhMdzKAKARiWwNvAcYB+gGKbROeO3YBvGr4+MnT/Q0PyP8a1mASZldbe7UsQMyO3DYWo8uds1EwftVh6m0muMmxy3eSBzTmkO0ycHheCCEzBAAAP7/nRj+WDiXih+XVle/E7ybHgZx+ERoomgjnwbP42vBVdhvnyfS31+LTU0UP3y8FIe6Ty/EXlFyxoVJlnRll/rM5JOvF6AOWto1btKzBRLycFKNDtSjRYfH8F+7pL9rQspff/KBRc+jRl/L8YSzbRfXVa4lFAf2iCJadLsdb39zIQXkZdYajqwKpBU/tofqb5j/Gl5XPU5LYk+e06f1GPDjAfVhIRdW1DHy3VhfDdiuZ4a3CUc5IKoqJ8pSNANUQb4tW6+GBdaRn3FjJOkIPauJzNL/WUn+kQzHXKa2rZxwpAlC9sZCwwvO/Mn+sGA969Zc7bn4HdOecG2U9jGuCTPbu+fAfh9VL8tQ2/wjfHAG9/a78ft2eC76BfAlvDgKUgw/z/ah84vxT6A3JFE/CYxbJXUpAdmJdaLhcSiktj7JmuXpqHzk7wNe1kmariwydlvI+5X/xPzEA5bvrKOxgDeHT8/QgQNu/sL21hszClyq5x/vC6rjtT+YjDxjtwdNlpi/fRvArbuWUQHKebNM1PKoq9Vn0BoU6ukyQU9bl+hMD6sZuRXCHDEqX4BU+NEugM43JEwV2o7nEPH5aQd4l4TlwAA=",
+    F: "data:image/webp;base64,UklGRvgEAABXRUJQVlA4WAoAAAAQAAAALwAALwAAQUxQSEoCAAABh8WgbSNJ58xo+YO+D0JE5OVP8oh8HcS4rVu5J6aWhKohzFkkVjvDWoZJRgu55SO3hIK2baSl7e7nj/hARPQ/quCcbciSAP0rwV6D9wxqtrWnzavnkeQYwvRRmZm5o6CJdBAdUAfDzMwNJ7Lekh3L7b2/I2IC8J9MgBAKpAwEqEOj6dx0DvGnGKysr6+HFbr54P2bJ9+gvKgg3nzicLueBBDKYvz93S0sfFSax64d6gFCEBABFC4drUpRKly/ev0GhMgr2HLxzNoXVYx2a2tWiGWJYK0RsQjVrXY1Cq73q8vRGTsFCyKsfF9Kv546gUf1HMzH+G1AL/zay+eI+/Artj5hHmvDofgB6ukkD21IeJak/Z5ZOty7Ff737ZUMhrWNsATJAc2MqLeBMu7qZSizukJ6I1r9DJN0jMC/RB2TYaooZdjIYKCkFCZkhtIoJYlsy1KkNkPEooy006z5ACwBpt/kT9Z++iL+hIPPacZi9B7iDfJpmOGm408O3slnQ/cnmYxevPUnD266rNm3j68X4klmD79M5U8AAre1Qi+s7NxTVciUVAbtjnhBd2uikVMcOmvaB3sb/YR54OZhJ1Ye0I8jg3xTVtJUCltME6OZD6mKlaIrRKDTICaWpoGy3xeU5TiyM2cKAOx08uXty5GI5BC470+ffptYFMso0mZtdb2hAEIokA8fBvNOL1RFKcK02p1OvRknwWI4Gg5SZdpRQBQuaVpvViMTh9oao0PVDsKA8KvDKKrERjkYSCAVBe+k0gFJKqMV8f8XVlA4IIgCAAAwDQCdASowADAAPpE2lUgloqIhMdZsALASCWwAyI+FCLDBgkQAbajcW7wB6AH6AdZnMpxUJgHaeGxK2+43zmtkPE5sNSn/XvRdN8GrCt1POo3yCIrnYZw7aX+byY7O/eonW9ZamAuI5dFw0aqkCm7+WQAA/v98gcranausIvW6iihpCqXCMISZbCaIpu9phvzCs+bdDb/i43Um0/nk1idtzlzbpexXNdqAgMcMD97OPGLBoLB4ulxjv84m3MMfiQoPkyPLFtvoNdBWDjkmGmWCi3O1wyWOmd+RyUXTqii+PawZ+VMfgEDbuQv/H/EoIGjOyHVsbtZr8Iq4pk7S7r6FX5vS3w0rcgvveK+GmgUKHTLHw1wWYZKMCTkcecfRIOJ+xE51tJtt3/+A+jgSe0jUsha1vuCigNHsK20QJBU3ckz8NLZ4eZB5yymi62kqh0//iv1zbhhyHT5BSZYqB/3lXYxbcPBpK31X75cUDDZfEqsWfPhm4P6EvzZVAFLdiy7Y6WOim+aeaJAi8UG1QODwnfcc9ssaD2fM1mVfVKt95BTht8Dixwbfsfq5aRjmnfIDYTxWLelPzSWrnTZcezgyQ2Z6+dbz/VpuDOjelRsyyvrN5/uCzMfstwimColVtzoS4ZdzP2RsV0Uh+WZWs2/YUp7wY1dzyW+lTagmzrQ0Uc+i6O1t2ht5+oED2wu2RX2sQwux0BMIIb8LlWMlaKQ0uoPDeU1DMsMZbzXUTvrcOUGmZFXdACE98vOlCpm6YqNCTTTweq3t3iZmduupW+Djn0aGfmq58YDwCcD8h2nesjoucb+PrIN2lNyw7N0qjT+JLlX8bcB46uYLHNLlRnTSJ42tl64I0AA=",
+    U: "data:image/webp;base64,UklGRoADAABXRUJQVlA4WAoAAAAQAAAALwAALwAAQUxQSMMAAAABcFtbm6LMDO5uIRviRFRA5FKAZlRAKfRABSsp7tICoRawsxH/4h5EBCO3bSOJXWfmPn9ArwLG5EIYy5yUKs2lVISAB5WvIXCCwJ8SeFkC244QaDcnWCrSy4jHlBqIOFIdSi9tm9dCuQoDKl2I7opgnnz/Gmmg3FdIhFN4CtdZ/o0ulEqX3fZFLXjJ9aSLbVLgYk+2Vsv1an3+bTUfNxkl9J/ShTLl+kVq5VLcQRD0od0fDF8kFGDsKgQiSvWllAS9aAgAVlA4IJYCAABwCwCdASowADAAPpFCmUqlo6Iho4z4sBIJbDOOnhUBJAAvWJfdc+gzbAc8J0YHUl/sdwJi/BWv6FPeZ4ZeoArmv3OVDyNIONs/2Ohp/gPum0QpAzRMxA9oDIMSwHlaTh/Q8FvAAP7+4mvpsnlqp70GOigRcIueaaJgeycW4pqS3vRVKluLw22Lw/+xZnib+oDJ80UfjTiHtDUI0hY45MnU/vor1TzbUPgwqeO/HIQqnb7+hsce7G1Ac/MvFvoI+Fd+BhWjqyWhHEcDY8Ct7v4C/yqeTTj1vdfOTn5d0ZGY5/xrDkAnSch21CnsH6b4HkbrzE+n0aY8Klu71ODWdfekw92EO/7hNHhklp1XRtI5Pf3uEBpn3KsbEb19A6aFNRGImPoD//ErIsXh98/WesMn9rVpL3Km0BU+MpJTp40T5/Wh8p5GLdTBK6hg+ochmwSnY7cUD2+uEAXcaDxYqe6jxph8E5DZyFFn1zJYHUaOKTDvwAZwAAZPgT4aDS24/V/T598VykrvJ3l3kKLg+AJi1oumn1ZkUHtqaT2IGxuMXE6Onab7+riT+q8UFSKVf0+VEKbs4bLk18r2nKbtP0CzHffs/DDP53SGzS5c7e79dO51ArZjs3kM4DZRb9if4wWTdgPhrb9cqrLQ62hOW1jpkrHsJdEcjWTp/4fExayTc4GjYIh0Hu7ZxZbFI9ff7p50EEPP7AP+NSuYqpCGjtB+9KbAR2Q3MJ23dby66qsXPhsn9zV8ts1XYnETVifytKkutf+0YjrP/9j4akXc9Pti/4g18PmdcxXP3S3XC2g/Gl/WubqGqbn1xoaKDQjqW9IIbJM+PgXiIW9Da1N9H0gJDWdddDCCF8B0qJVrBYHRFoYGjwAAAA=="
+  };
+
+  // src/i18n/rune-icons.ts
+  var runeIconSelector = "[data-hsguru-zh-runes]";
+  function describeDeckRunes(runes) {
+    const names = {
+      B: "鲜血",
+      F: "冰霜",
+      U: "邪恶"
+    };
+    return ["B", "F", "U"].flatMap((rune) => {
+      const count = runes.filter((item) => item === rune).length;
+      return count ? [`${names[rune]} ×${count}`] : [];
+    }).join("、");
+  }
+  function createDeckRuneIcons(runes) {
+    const group = document.createElement("span");
+    group.setAttribute("data-hsguru-zh-runes", "");
+    group.setAttribute("role", "img");
+    group.setAttribute("aria-label", describeDeckRunes(runes));
+    Object.assign(group.style, {
+      display: "inline-flex",
+      alignItems: "center",
+      verticalAlign: "middle",
+      gap: "0",
+      marginInlineEnd: "3px",
+      lineHeight: "0",
+      whiteSpace: "nowrap"
+    });
+    for (const rune of runes) {
+      const image = document.createElement("img");
+      image.src = runeImages[rune];
+      image.alt = "";
+      image.setAttribute("aria-hidden", "true");
+      image.width = 18;
+      image.height = 18;
+      Object.assign(image.style, {
+        // 大标题随字号放大；紧凑列表仍保留至少 18px，确保符文可辨认。
+        width: "max(18px, 1em)",
+        height: "max(18px, 1em)",
+        maxWidth: "none",
+        display: "block",
+        flexShrink: "0",
+        objectFit: "contain"
+      });
+      group.append(image);
+    }
+    return group;
+  }
+
+  // src/deck-icon-tooltip.ts
+  function createDeckIconTooltip(classLabel) {
+    const tip = document.createElement("div");
+    tip.setAttribute("role", "tooltip");
+    tip.setAttribute("data-hsguru-zh-icon-tooltip", "");
+    tip.style.cssText = `
+    position: fixed; top: 0; left: 0; z-index: 2147483647; pointer-events: none; user-select: none;
+    box-sizing: border-box; width: max-content; max-width: calc(100vw - 16px);
+    padding: 5px 9px; border-radius: 6px; background: #182131; color: white;
+    font: 500 13px/18px system-ui, sans-serif; text-align: center;
+    box-shadow: 0 2px 8px #0004, inset 0 0 0 1px #ffffff24;
+  `;
+    let listening = false;
+    let active;
+    const classObserver = new MutationObserver(checkActive);
+    function checkActive() {
+      if (active && (!active.icon.isConnected || labelFor(active.icon) !== active.label)) {
+        hide();
+      }
+    }
+    function hide() {
+      if (!active) return;
+      const { icon, originalTitle, timer } = active;
+      active = void 0;
+      classObserver.disconnect();
+      clearTimeout(timer);
+      tip.hidden = true;
+      if (icon.getAttribute("title") !== "") return;
+      if (originalTitle === null) icon.removeAttribute("title");
+      else if (originalTitle) icon.setAttribute("title", originalTitle);
+    }
+    function labelFor(icon) {
+      return icon.matches(runeIconSelector) ? icon.getAttribute("aria-label") : classLabel(icon);
+    }
+    function show({ target }) {
+      if (!(target instanceof Element)) return;
+      const icon = target.closest(runeIconSelector) ?? target;
+      if (icon === active?.icon) return;
+      hide();
+      const label = labelFor(icon);
+      if (!label) return;
+      const originalTitle = icon.getAttribute("title");
+      if (originalTitle !== "" && icon.closest("[title]"))
+        icon.setAttribute("title", "");
+      const timer = setTimeout(() => {
+        if (!icon.isConnected || labelFor(icon) !== label) return hide();
+        const rect = icon.getBoundingClientRect();
+        tip.textContent = label;
+        tip.hidden = false;
+        if (!tip.isConnected) document.body.append(tip);
+        const { width, height } = tip.getBoundingClientRect();
+        const center = rect.left + (rect.width - width) / 2;
+        const gap = 6;
+        const above = rect.top - height - gap;
+        const top = above >= gap ? above : rect.bottom + gap;
+        tip.style.left = `${Math.max(8, Math.min(center, window.innerWidth - width - 8))}px`;
+        tip.style.top = `${Math.max(gap, Math.min(top, window.innerHeight - height - gap))}px`;
+      }, 150);
+      active = { icon, label, timer, originalTitle };
+      if (icon.matches(".level-right")) {
+        const grid2 = icon.closest(".decklist-info");
+        if (grid2) classObserver.observe(grid2, { attributeFilter: ["class"] });
+      }
+    }
+    function leave({ relatedTarget }) {
+      if (relatedTarget instanceof Element && active?.icon.contains(relatedTarget))
+        return;
+      hide();
+    }
+    return (enabled) => {
+      if (enabled) checkActive();
+      else hide();
+      if (enabled === listening) return;
+      listening = enabled;
+      if (enabled) {
+        document.addEventListener("mouseover", show, true);
+        document.addEventListener("mouseout", leave, true);
+        document.addEventListener("scroll", hide, true);
+        window.addEventListener("resize", hide);
+      } else {
+        document.removeEventListener("mouseover", show, true);
+        document.removeEventListener("mouseout", leave, true);
+        document.removeEventListener("scroll", hide, true);
+        window.removeEventListener("resize", hide);
+        tip.remove();
+      }
+    };
   }
 
   // src/i18n/dictionary.ts
@@ -1465,6 +2030,19 @@
     "Goblins vs Gnomes": "地精大战侏儒",
     "Curse of Naxxramas": "纳克萨玛斯的诅咒"
   };
+  var classIconNames = {
+    deathknight: "Death Knight",
+    demonhunter: "Demon Hunter",
+    druid: "Druid",
+    hunter: "Hunter",
+    mage: "Mage",
+    paladin: "Paladin",
+    priest: "Priest",
+    rogue: "Rogue",
+    shaman: "Shaman",
+    warlock: "Warlock",
+    warrior: "Warrior"
+  };
   var matchFormLabels = {
     Bans: "禁用套牌数",
     Decks: "套牌数",
@@ -1472,136 +2050,110 @@
     Unique: "不可重复"
   };
 
-  // src/data/rune-images.ts
-  var runeSvgSources = {
-    B: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 135 135">
-  <defs>
-    <linearGradient id="gold" x1="0" y1="0" x2="1" y2="1">
-      <stop stop-color="#fff4b2"/><stop offset=".3" stop-color="#d8ad49"/>
-      <stop offset=".53" stop-color="#8b5126"/><stop offset=".78" stop-color="#f5d783"/>
-      <stop offset="1" stop-color="#68401e"/>
-    </linearGradient>
-    <linearGradient id="ruby" x1=".15" y1="0" x2=".8" y2="1">
-      <stop stop-color="#fa6951"/><stop offset=".48" stop-color="#c92537"/>
-      <stop offset="1" stop-color="#631839"/>
-    </linearGradient>
-  </defs>
-  <path d="M67.5 2 133 67.5 67.5 133 2 67.5Z" fill="#241d24" stroke="#111b21" stroke-width="3"/>
-  <path d="M67.5 8 127 67.5 67.5 127 8 67.5Z" fill="url(#gold)"/>
-  <path d="M67.5 17 118 67.5 67.5 118 17 67.5Z" fill="#49312c" stroke="#fff2ad" stroke-width="1.5"/>
-  <path d="M67.5 23 112 67.5 67.5 112 23 67.5Z" fill="url(#ruby)" stroke="#ffad68" stroke-width="2"/>
-  <path d="M67.5 23 23 67.5 48 64Z" fill="#ff9a70" opacity=".45"/>
-  <path d="m67.5 23 44.5 44.5-29-8Z" fill="#ed4a45" opacity=".6"/>
-  <path d="m23 67.5 44.5 44.5-17-27Z" fill="#67213b" opacity=".6"/>
-  <path d="M67.5 37C64 51 49 64 49 77c0 24 37 24 37 0 0-13-15-26-18.5-40Z" fill="#351934" stroke="#ec5862" stroke-width="2.5"/>
-  <path d="M65 51c-3 9-10 17-10 26 0 10 5 15 12 16" fill="none" stroke="#7c2c51" stroke-width="3" stroke-linecap="round"/>
-  <path d="M16 67.5 67.5 16 119 67.5" fill="none" stroke="#fff2b8" stroke-width="2" stroke-linejoin="round"/>
-</svg>`,
-    F: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 135 135">
-  <defs>
-    <linearGradient id="gold" x1="0" y1="0" x2=".8" y2="1">
-      <stop stop-color="#fff2a8"/><stop offset=".32" stop-color="#b98130"/>
-      <stop offset=".56" stop-color="#fff0a1"/><stop offset="1" stop-color="#745028"/>
-    </linearGradient>
-    <radialGradient id="ice" cx=".4" cy=".3" r=".8">
-      <stop stop-color="#49e3ff"/><stop offset=".48" stop-color="#1e99d9"/>
-      <stop offset="1" stop-color="#15528c"/>
-    </radialGradient>
-  </defs>
-  <circle cx="67.5" cy="67.5" r="59" fill="#17262b"/>
-  <circle cx="67.5" cy="67.5" r="55" fill="url(#gold)" stroke="#5e412b" stroke-width="2"/>
-  <circle cx="67.5" cy="67.5" r="47" fill="#352b35" stroke="#ffeaa3" stroke-width="1.5"/>
-  <circle cx="67.5" cy="67.5" r="43" fill="url(#ice)" stroke="#7cf1f6" stroke-width="3"/>
-  <circle cx="67.5" cy="67.5" r="37" fill="none" stroke="#98f3ff" stroke-width="1.3" opacity=".65"/>
-  <g fill="#202b58" stroke="#4dcbed" stroke-width="1.5" stroke-linejoin="round">
-    <path d="M67.5 35C53 43 51 52 61 61l6.5 6.5L74 61c10-9 8-18-6.5-26Z"/>
-    <path d="M100 67.5C92 53 83 51 74 61l-6.5 6.5L74 74c9 10 18 8 26-6.5Z"/>
-    <path d="M67.5 100C82 92 84 83 74 74l-6.5-6.5L61 74c-10 9-8 18 6.5 26Z"/>
-    <path d="M35 67.5C43 82 52 84 61 74l6.5-6.5L61 61c-9-10-18-8-26 6.5Z"/>
-  </g>
-  <path d="M29 39a48 48 0 0 1 61-17" fill="none" stroke="#fff3b5" stroke-width="3" stroke-linecap="round"/>
-  <path d="M104 97a48 48 0 0 1-34 18" fill="none" stroke="#bd852d" stroke-width="3" stroke-linecap="round"/>
-</svg>`,
-    U: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 135 135">
-  <defs>
-    <linearGradient id="gold" x1="0" y1="0" x2="1" y2="1">
-      <stop stop-color="#fff6bb"/><stop offset=".3" stop-color="#d5ac4d"/>
-      <stop offset=".6" stop-color="#805329"/><stop offset=".82" stop-color="#ebd287"/>
-      <stop offset="1" stop-color="#63452a"/>
-    </linearGradient>
-    <radialGradient id="venom" cx=".35" cy=".2" r="1">
-      <stop stop-color="#83ce35"/><stop offset=".55" stop-color="#3c8e3a"/>
-      <stop offset="1" stop-color="#1b4e39"/>
-    </radialGradient>
-  </defs>
-  <path d="m21 20 94-1 1 96-95 1Z" fill="#212a23" stroke="#132029" stroke-width="3"/>
-  <path d="M25 24h86v87H25Z" fill="url(#gold)"/>
-  <path d="m25 24 11 11h64l11-11Z" fill="#fff0a5"/>
-  <path d="m25 24 11 11v65l-11 11Z" fill="#d8b65b"/>
-  <path d="m111 24-11 11v65l11 11Z" fill="#69462a"/>
-  <path d="M35 34h66v67H35Z" fill="url(#venom)" stroke="#bdf263" stroke-width="2.5"/>
-  <path d="M40 39h56v57H40Z" fill="none" stroke="#2a5c35" stroke-width="2"/>
-  <path d="M68 44c-16-1-25 8-25 21 0 8 3 13 9 17v14h9V85h6v11h7V85h6v11h6V81c6-4 8-10 8-18 0-12-10-20-26-19Z" fill="#243b44" stroke="#9fdd43" stroke-width="2.5" stroke-linejoin="round"/>
-  <path d="m50 61 14 5-5 8-8-4Zm35 0-14 5 5 8 8-4ZM67.5 72l-5 8h10Z" fill="#91d443"/>
-  <path d="M51 51c8-6 21-7 31-1" fill="none" stroke="#3c6260" stroke-width="2" stroke-linecap="round"/>
-  <path d="M30 27h78M28 29v77" fill="none" stroke="#fff7ca" stroke-width="1.5" opacity=".75"/>
-</svg>`
-  };
-  var svgDataUrl = (source) => `data:image/svg+xml;charset=utf-8,${encodeURIComponent(source)}`;
-  var runeImages = {
-    B: svgDataUrl(runeSvgSources.B),
-    F: svgDataUrl(runeSvgSources.F),
-    U: svgDataUrl(runeSvgSources.U)
-  };
-
-  // src/i18n/rune-icons.ts
-  var runeIconSelector = "[data-hsguru-zh-runes]";
-  function describeDeckRunes(runes) {
-    const names = {
-      B: "鲜血",
-      F: "冰霜",
-      U: "邪恶"
-    };
-    return ["B", "F", "U"].flatMap((rune) => {
-      const count = runes.filter((item) => item === rune).length;
-      return count ? [`${names[rune]} ×${count}`] : [];
-    }).join("、");
-  }
-  function createDeckRuneIcons(runes) {
-    const group = document.createElement("span");
-    group.setAttribute("data-hsguru-zh-runes", "");
-    group.setAttribute("role", "img");
-    const description = describeDeckRunes(runes);
-    group.setAttribute("aria-label", description);
-    group.setAttribute("title", description);
-    Object.assign(group.style, {
-      display: "inline-flex",
-      alignItems: "center",
-      verticalAlign: "middle",
-      gap: "0",
-      marginInlineEnd: "3px",
-      lineHeight: "0",
-      whiteSpace: "nowrap"
-    });
-    for (const rune of runes) {
-      const image = document.createElement("img");
-      image.src = runeImages[rune];
-      image.alt = "";
-      image.setAttribute("aria-hidden", "true");
-      image.width = 18;
-      image.height = 18;
-      Object.assign(image.style, {
-        // 大标题随字号放大；紧凑列表仍保留至少 18px，确保符文可辨认。
-        width: "max(18px, 1em)",
-        height: "max(18px, 1em)",
-        maxWidth: "none",
-        display: "block",
-        flexShrink: "0",
-        objectFit: "contain"
-      });
-      group.append(image);
+  // src/deck-class-icons.ts
+  var grid = "main .decklist-info:not(.dust-bar)";
+  var right = "> .level:has(> .deck-text > .deck-title) > .level-right";
+  var figure = "main td .tw-flex:has(> div > button[data-clipboard-text]) > figure.image";
+  var classImage = (name) => `img[src="/images/icons/${name}.png"]`;
+  var emblems = Object.entries(classEmblems).map(([name, url]) => ({
+    gridHost: `${grid}.${name} ${right}`,
+    tableImage: `${figure} > ${classImage(name)}`,
+    title: lookupTranslation(dictionary, classIconNames[name]),
+    url
+  }));
+  function deckClassStyles() {
+    const names = Object.keys(classEmblems);
+    const images = `:is(${names.map(classImage).join(", ")})`;
+    const rules = emblems.map(
+      ({ gridHost, tableImage, url }) => `
+    ${gridHost}::after,
+    ${tableImage} {
+      --hsguru-zh-emblem: url("${url}");
+    }`
+    );
+    return `
+    ${rules.join("\n")}
+    ${grid}:is(.${names.join(", .")}) ${right}::after {
+      content: "";
+      background: var(--hsguru-zh-emblem) center / contain no-repeat;
+      display: block;
+      width: 22px;
+      height: 22px;
+      margin-inline: 1px;
+      pointer-events: none;
     }
-    return group;
+    ${figure}:has(> ${images}) {
+      order: 1;
+      flex-shrink: 0;
+      margin-inline-start: auto;
+    }
+    ${figure} > ${images} {
+      content: var(--hsguru-zh-emblem);
+      width: 24px;
+      height: 24px;
+    }
+  `;
+  }
+  function createDeckClassIconUpdater() {
+    let style;
+    const updateTooltip = createDeckIconTooltip((target) => {
+      if (!style?.isConnected || !target.matches(".level-right, figure.image > img"))
+        return;
+      return emblems.find(
+        ({ gridHost, tableImage }) => target.matches(target.tagName === "IMG" ? tableImage : gridHost)
+      )?.title;
+    });
+    return (enabled) => {
+      if (!enabled || !/^\/(?:decks|deck\/\d+)\/?$/.test(window.location.pathname)) {
+        style?.remove();
+        style = void 0;
+      } else if (!style?.isConnected) {
+        style = document.createElement("style");
+        style.setAttribute("data-hsguru-zh-deck-classes", "");
+        style.textContent = deckClassStyles();
+        document.head.append(style);
+      }
+      updateTooltip(enabled);
+    };
+  }
+
+  // src/i18n/card-text.ts
+  function lookupCardByHref(href, valuesByDbfId) {
+    const dbfId = getCardDbfIdFromHref(href);
+    return dbfId ? valuesByDbfId[dbfId] : void 0;
+  }
+  function translateCardLabelByHref(source, href, namesByDbfId, dictionary2, cardDictionary) {
+    const name = lookupCardByHref(href, namesByDbfId);
+    if (!name) return source;
+    const counted = source.trim().match(/^(\d+)x (.+)$/);
+    if (counted && Object.hasOwn(cardDictionary, counted[2])) {
+      return replacePreservingWhitespace(source, `${counted[1]}x ${name}`);
+    }
+    const match = source.trim().match(
+      /^(?:(\d+)x )?[^\n]+? \((?:(\d+) mana|(Minion|Spell|Weapon|Location|Hero))\)$/
+    );
+    if (!match) return source;
+    const detail = match[2] !== void 0 ? `${match[2]} 费` : dictionary2[match[3]];
+    if (!detail) return source;
+    return replacePreservingWhitespace(
+      source,
+      `${match[1] ? `${match[1]}x ` : ""}${name}（${detail}）`
+    );
+  }
+  function translateCardTextByHref(source, href, valuesByDbfId) {
+    if (source.trim() === "") return source;
+    const localized = lookupCardByHref(href, valuesByDbfId);
+    return localized ? replacePreservingWhitespace(source, localized) : source;
+  }
+  function translateCardKeywords(source, dictionary2) {
+    const match = source.match(/^(\s*)(.*?)(\s*)$/s);
+    if (!match || match[2] === "") return source;
+    const keywords = match[2].split(",").map((keyword) => keyword.trim());
+    const translated = keywords.map(
+      (keyword) => lookupTranslation(dictionary2, keyword)
+    );
+    if (translated.some((keyword) => keyword === void 0)) return source;
+    return `${match[1]}${translated.join("、")}${match[3]}`;
   }
 
   // src/i18n/page-translator.ts
@@ -1620,19 +2172,6 @@
     "placeholder",
     "title"
   ];
-  var classIconNames = {
-    deathknight: "Death Knight",
-    demonhunter: "Demon Hunter",
-    druid: "Druid",
-    hunter: "Hunter",
-    mage: "Mage",
-    paladin: "Paladin",
-    priest: "Priest",
-    rogue: "Rogue",
-    shaman: "Shaman",
-    warlock: "Warlock",
-    warrior: "Warrior"
-  };
   var deckNameDropdownNames = /* @__PURE__ */ new Set([
     "Archetype",
     "Archetypes",
@@ -1764,28 +2303,42 @@
       if (!label) return;
       const field = getCardDetailField(parent);
       const href = parent.matches(".card-name") ? getCardHref(parent) : void 0;
+      const resources = this.#resources;
       let translated;
       if (href || field === "name") {
         translated = translateCardTextByHref(
           original,
           href ?? window.location.pathname,
-          this.#resources.cardNamesByDbfId
+          resources.cardNamesByDbfId
         );
-        if (translated === original) return;
+      } else if (field === "keywords") {
+        translated = translateCardKeywords(
+          original,
+          resources.cardKeywordDictionary
+        );
+      } else if (field) {
+        translated = translateCardTextByHref(
+          original,
+          window.location.pathname,
+          field === "text" ? resources.cardTextsByDbfId : resources.cardFlavorsByDbfId
+        );
       } else {
-        translated = this.#translateLabel(parent, original, label, field);
+        translated = this.#translateDeckText(
+          node,
+          parent,
+          original,
+          this.#translateLabel(parent, original, label)
+        );
       }
-      translated = this.#translateDeckText(node, parent, original, translated);
       if (translated === original) return;
       this.#translatedText.set(node, { original, translated });
       node.data = translated;
     }
-    #translateLabel(parent, original, label, field) {
+    #translateLabel(parent, original, label) {
       if (Object.hasOwn(matchFormLabels, label) && parent.closest("form#match-new-form")) {
         return replacePreservingWhitespace(original, matchFormLabels[label]);
       }
-      const resources = this.#resources;
-      const translated = translateText(original, resources.dictionary);
+      const translated = translateText(original, this.#resources.dictionary);
       if (translated !== original) return translated;
       if (parent.closest("#deck_stats_container table") && ["duration", "时长"].includes(
         parent.nextElementSibling?.textContent?.trim() ?? ""
@@ -1794,22 +2347,7 @@
         if (duration !== original) return duration;
       }
       const countryCode = getCountryCodeFromElement(parent);
-      if (countryCode) {
-        const country = translateCountryOption(original, countryCode);
-        if (country !== original) return country;
-      }
-      if (!field) return original;
-      if (field === "keywords") {
-        return translateCardKeywords(original, resources.cardKeywordDictionary);
-      }
-      return translateCardDetailTextByHref(
-        original,
-        window.location.pathname,
-        field,
-        resources.cardNamesByDbfId,
-        resources.cardTextsByDbfId,
-        resources.cardFlavorsByDbfId
-      );
+      return countryCode ? translateCountryOption(original, countryCode) : original;
     }
     #translateDeckText(node, parent, original, translated) {
       const favoriteOption = /^\/matchups\/?$/.test(window.location.pathname) ? parent.closest(
@@ -1923,464 +2461,6 @@
     }
   };
 
-  // src/chart-labels.ts
-  var installedPrototypes = /* @__PURE__ */ new WeakSet();
-  function translateChartText(source, dictionary2) {
-    const interfaceText = translateText(source, dictionary2);
-    if (interfaceText !== source) return interfaceText;
-    const tooltip = source.match(/^(.+?)(:\s.*)$/s);
-    if (tooltip) {
-      const deckName = translateDeckName(tooltip[1]);
-      if (deckName !== tooltip[1]) return `${deckName}${tooltip[2]}`;
-    }
-    return translateDeckName(source);
-  }
-  function isHsguruChart(context) {
-    return Boolean(context.canvas?.closest?.('[phx-hook="ChartJs"]'));
-  }
-  function installChartLabelTranslation(prototype, dictionary2, isEnabled) {
-    if (!prototype || installedPrototypes.has(prototype)) return false;
-    installedPrototypes.add(prototype);
-    const originalFillText = prototype.fillText;
-    const originalMeasureText = prototype.measureText;
-    const originalStrokeText = prototype.strokeText;
-    const localize = (context, text) => {
-      const source = String(text);
-      return isEnabled() && isHsguruChart(context) ? translateChartText(source, dictionary2) : source;
-    };
-    prototype.fillText = function(text, x, y, maxWidth) {
-      const translated = localize(this, text);
-      if (maxWidth === void 0) originalFillText.call(this, translated, x, y);
-      else originalFillText.call(this, translated, x, y, maxWidth);
-    };
-    prototype.measureText = function(text) {
-      return originalMeasureText.call(this, localize(this, text));
-    };
-    prototype.strokeText = function(text, x, y, maxWidth) {
-      const translated = localize(this, text);
-      if (maxWidth === void 0) originalStrokeText.call(this, translated, x, y);
-      else originalStrokeText.call(this, translated, x, y, maxWidth);
-    };
-    return true;
-  }
-  function redrawHsguruCharts(root, liveSocket) {
-    const socket = liveSocket;
-    if (!socket) return 0;
-    let redrawn = 0;
-    for (const element of root.querySelectorAll('[phx-hook="ChartJs"]')) {
-      let view;
-      try {
-        view = socket.getViewByEl?.(element) ?? socket.main;
-      } catch {
-        view = socket.main;
-      }
-      const hook = view?.getHook?.(element) ?? Object.values(view?.viewHooks ?? {}).find((item) => item.el === element);
-      const chart = hook?.chart;
-      if (!chart?.update) continue;
-      chart.stop?.();
-      chart.update("none");
-      chart.draw?.();
-      redrawn += 1;
-    }
-    return redrawn;
-  }
-  function nudgeHsguruCharts(root, restoreLater) {
-    let nudged = 0;
-    for (const element of root.querySelectorAll('[phx-hook="ChartJs"]')) {
-      const container = element;
-      const width = container.getBoundingClientRect?.().width;
-      if (!width || width <= 1 || !container.style) continue;
-      const originalWidth = container.style.width;
-      container.style.width = `${Math.floor(width) - 1}px`;
-      restoreLater(() => {
-        container.style.width = originalWidth;
-      });
-      nudged += 1;
-    }
-    return nudged;
-  }
-
-  // src/clipboard.ts
-  var deckMarkerPattern = /^(?:# (?:Class|Format):|[A-Za-z0-9+/]{40,}={0,2})\r?$/m;
-  function translateCopiedDeckText(source) {
-    if (!deckMarkerPattern.test(source)) return source;
-    return source.replace(
-      /^(\uFEFF?[ \t]*###[ \t]+)(.*?)([ \t]*)(\r?)$/m,
-      (_line, prefix, deckName, trailing, cr) => `${prefix}${translateDeckNameWithoutRunes(deckName)}${trailing}${cr}`
-    );
-  }
-  function createHsguruDeckCopyText(deckName, deckCode, deckUrl) {
-    return [
-      `### ${translateDeckNameWithoutRunes(deckName)}`,
-      deckCode,
-      `### You can view this deck at ${deckUrl}`
-    ].join("\n");
-  }
-  function extractDeckCode(heading) {
-    const walker = document.createTreeWalker(heading, NodeFilter.SHOW_TEXT);
-    const matches = [];
-    let node;
-    while (node = walker.nextNode()) {
-      matches.push(
-        ...node.textContent?.match(/[A-Za-z0-9+/]{40,}={0,2}/g) ?? []
-      );
-    }
-    return matches.sort((a, b) => b.length - a.length)[0];
-  }
-  function findDeckHeading(trigger) {
-    let ancestor = trigger.parentElement;
-    while (ancestor && ancestor !== document.body) {
-      const headings = [...ancestor.querySelectorAll("h2")].filter(
-        (heading) => Boolean(extractDeckCode(heading))
-      );
-      if (headings.length === 1) return headings[0];
-      if (headings.length > 1) break;
-      ancestor = ancestor.parentElement;
-    }
-    const triggerRect = trigger.getBoundingClientRect();
-    return [...document.querySelectorAll("main h2")].filter((heading) => Boolean(extractDeckCode(heading))).sort((a, b) => {
-      const distanceA = Math.abs(
-        a.getBoundingClientRect().top - triggerRect.top
-      );
-      const distanceB = Math.abs(
-        b.getBoundingClientRect().top - triggerRect.top
-      );
-      return distanceA - distanceB;
-    })[0];
-  }
-  function getDeckUrl(heading) {
-    const currentUrl = new URL(window.location.href);
-    const deckLink = heading.querySelector('a[href*="/deck/"]');
-    const candidate = new URL(deckLink?.href ?? currentUrl.href, currentUrl.href);
-    if (!/^\/deck\/\d+/.test(candidate.pathname)) return void 0;
-    return `${candidate.origin}${candidate.pathname}`;
-  }
-  function showCopiedFeedback(button) {
-    document.querySelector("[data-hsguru-zh-copy-feedback]")?.remove();
-    const originalLabel = button.dataset.hsguruZhOriginalCopyLabel ?? button.getAttribute("aria-label") ?? "";
-    const originalBalloonPosition = button.dataset.hsguruZhOriginalBalloonPosition ?? button.getAttribute("data-balloon-pos") ?? "";
-    button.dataset.hsguruZhCopyButton = "";
-    button.dataset.hsguruZhOriginalCopyLabel = originalLabel;
-    button.dataset.hsguruZhOriginalBalloonPosition = originalBalloonPosition;
-    button.setAttribute("aria-label", "已复制");
-    button.removeAttribute("data-balloon-pos");
-    const restoreLabel = () => {
-      if (originalLabel) button.setAttribute("aria-label", originalLabel);
-      else button.removeAttribute("aria-label");
-      if (originalBalloonPosition) {
-        button.setAttribute("data-balloon-pos", originalBalloonPosition);
-      } else {
-        button.removeAttribute("data-balloon-pos");
-      }
-      delete button.dataset.hsguruZhCopyButton;
-      delete button.dataset.hsguruZhOriginalCopyLabel;
-      delete button.dataset.hsguruZhOriginalBalloonPosition;
-    };
-    const restoreAfterPointerExit = () => {
-      button.blur();
-      window.requestAnimationFrame(() => {
-        window.requestAnimationFrame(restoreLabel);
-      });
-    };
-    button.addEventListener("pointerleave", restoreAfterPointerExit, {
-      once: true
-    });
-    const badge = document.createElement("span");
-    badge.dataset.hsguruZhCopyFeedback = "";
-    badge.setAttribute("role", "status");
-    badge.setAttribute("aria-live", "polite");
-    badge.textContent = "已复制";
-    const rect = button.getBoundingClientRect();
-    Object.assign(badge.style, {
-      position: "fixed",
-      zIndex: "2147483647",
-      left: `${rect.left + rect.width / 2}px`,
-      top: `${rect.top > 44 ? rect.top - 36 : rect.bottom + 8}px`,
-      transform: "translateX(-50%)",
-      padding: "6px 12px",
-      border: "0",
-      borderRadius: "2px",
-      background: "rgb(16 16 16 / 95%)",
-      color: "#ffffff",
-      fontSize: "12px",
-      lineHeight: "1.2",
-      boxShadow: "none",
-      pointerEvents: "none",
-      opacity: "0",
-      transition: "opacity 180ms ease-out 180ms"
-    });
-    document.body.append(badge);
-    window.requestAnimationFrame(() => {
-      badge.style.opacity = "1";
-    });
-    window.setTimeout(() => {
-      badge.style.opacity = "0";
-      if (!button.matches(":hover")) restoreAfterPointerExit();
-      window.setTimeout(() => badge.remove(), 140);
-    }, 1200);
-  }
-  function installDeckCopyButtonTranslation(isEnabled, setClipboard) {
-    document.addEventListener(
-      "click",
-      (event) => {
-        if (!isEnabled() || !(event.target instanceof Element)) return;
-        const clipboardTrigger = event.target.closest(
-          "[data-clipboard-text]"
-        );
-        const clipboardText = clipboardTrigger?.getAttribute(
-          "data-clipboard-text"
-        );
-        if (clipboardTrigger && clipboardText) {
-          const translated = translateCopiedDeckText(clipboardText);
-          if (translated !== clipboardText) {
-            event.preventDefault();
-            event.stopImmediatePropagation();
-            setClipboard(translated);
-            showCopiedFeedback(clipboardTrigger);
-            return;
-          }
-        }
-        const button = event.target.closest("button");
-        if (!button) return;
-        const label = button.getAttribute("aria-label")?.trim();
-        const text = button.textContent?.trim();
-        if (!button.hasAttribute("data-hsguru-zh-copy-button") && label !== "Copy" && label !== "复制" && text !== "Copy" && text !== "复制") {
-          return;
-        }
-        const heading = findDeckHeading(button);
-        const deckName = heading?.querySelector(
-          'a[href*="/deck/"], a[href*="/archetype/"]'
-        )?.textContent?.trim();
-        const deckCode = heading ? extractDeckCode(heading) : void 0;
-        const deckUrl = heading ? getDeckUrl(heading) : void 0;
-        if (!deckName || !deckCode || !deckUrl) return;
-        event.preventDefault();
-        event.stopImmediatePropagation();
-        setClipboard(createHsguruDeckCopyText(deckName, deckCode, deckUrl));
-        showCopiedFeedback(button);
-      },
-      { capture: true }
-    );
-  }
-  function installDeckClipboardTranslation(clipboard, isEnabled) {
-    if (!clipboard || typeof clipboard.writeText !== "function") return false;
-    const prototype = Object.getPrototypeOf(clipboard);
-    const target = prototype && typeof prototype.writeText === "function" ? prototype : clipboard;
-    const originalWriteText = target.writeText;
-    const translatedWriteText = function(text) {
-      return originalWriteText.call(
-        this,
-        isEnabled() ? translateCopiedDeckText(text) : text
-      );
-    };
-    try {
-      Object.defineProperty(target, "writeText", {
-        configurable: true,
-        writable: true,
-        value: translatedWriteText
-      });
-      return true;
-    } catch {
-      return false;
-    }
-  }
-
-  // src/data/card-dictionary.ts
-  var cacheKey = "hsguru-zh-cn:card-dictionary";
-  var cacheLifetime = 7 * 24 * 60 * 60 * 1e3;
-  var dataBaseUrl = "https://api.hearthstonejson.com/v1/latest";
-  var pendingNetworkLoad;
-  function requestJson(url) {
-    return new Promise((resolve, reject) => {
-      GM_xmlhttpRequest({
-        method: "GET",
-        url,
-        timeout: 3e4,
-        onload(response) {
-          if (response.status < 200 || response.status >= 300) {
-            reject(new Error(`请求失败：HTTP ${response.status}`));
-            return;
-          }
-          try {
-            resolve(JSON.parse(response.responseText));
-          } catch (error) {
-            reject(error);
-          }
-        },
-        onerror: () => reject(new Error("卡牌数据网络请求失败")),
-        ontimeout: () => reject(new Error("卡牌数据网络请求超时"))
-      });
-    });
-  }
-  function buildCardDictionary(englishCards, chineseCards) {
-    const chineseNames = new Map(
-      chineseCards.filter(
-        (card) => Boolean(card.name)
-      ).map((card) => [card.id, card.name])
-    );
-    return Object.fromEntries(
-      englishCards.flatMap((card) => {
-        const chineseName = chineseNames.get(card.id);
-        if (!card.name || !chineseName || card.name === chineseName) return [];
-        return [[card.name, chineseName]];
-      })
-    );
-  }
-  function extractBoldPhrases(text) {
-    return [...text.matchAll(/<b>(.*?)<\/b>/gis)].map((match) => match[1]);
-  }
-  function normalizeKeywordPhrase(source) {
-    return source.replaceAll(" ", " ").replace(/[:：].*$/s, "").replace(/\s*[（(]\s*\d+\s*[）)]\s*$/u, "").replace(/\s*[+＋]\s*\d+.*$/u, "").replace(/\s+[-–—]\s*$/u, "").trim();
-  }
-  function buildCardKeywordDictionary(englishCards, chineseCards) {
-    const chineseCardsById = new Map(chineseCards.map((card) => [card.id, card]));
-    const entries = [];
-    for (const englishCard of englishCards) {
-      const chineseCard = chineseCardsById.get(englishCard.id);
-      if (!englishCard.text || !chineseCard?.text) continue;
-      const englishPhrases = extractBoldPhrases(englishCard.text);
-      const chinesePhrases = extractBoldPhrases(chineseCard.text);
-      if (englishPhrases.length !== chinesePhrases.length) continue;
-      for (let index = 0; index < englishPhrases.length; index += 1) {
-        const english = normalizeKeywordPhrase(englishPhrases[index]);
-        const chinese = normalizeKeywordPhrase(chinesePhrases[index]);
-        if (english && chinese && english !== chinese) {
-          entries.push([english, chinese]);
-        }
-      }
-    }
-    return Object.fromEntries(entries);
-  }
-  function buildCardRenderIds(cards) {
-    return Object.fromEntries(
-      cards.flatMap(
-        (card) => typeof card.dbfId === "number" ? [[String(card.dbfId), card.id]] : []
-      )
-    );
-  }
-  function buildCardNamesByDbfId(cards) {
-    return Object.fromEntries(
-      cards.flatMap(
-        (card) => typeof card.dbfId === "number" && card.name ? [[String(card.dbfId), card.name]] : []
-      )
-    );
-  }
-  function buildCardTextsByDbfId(cards) {
-    return Object.fromEntries(
-      cards.flatMap(
-        (card) => typeof card.dbfId === "number" && card.text ? [[String(card.dbfId), card.text]] : []
-      )
-    );
-  }
-  function buildCardFlavorsByDbfId(cards) {
-    return Object.fromEntries(
-      cards.flatMap(
-        (card) => typeof card.dbfId === "number" && card.flavor ? [[String(card.dbfId), card.flavor]] : []
-      )
-    );
-  }
-  function isStringEntries(value) {
-    if (!Array.isArray(value)) return false;
-    for (const entry of value) {
-      if (!Array.isArray(entry) || entry.length !== 2 || typeof entry[0] !== "string" || typeof entry[1] !== "string") {
-        return false;
-      }
-    }
-    return true;
-  }
-  function isValidCache(value) {
-    if (!value || typeof value !== "object") return false;
-    const cache = value;
-    return (cache.schemaVersion === 1 || cache.schemaVersion === 2 || cache.schemaVersion === 3 || cache.schemaVersion === 4 || cache.schemaVersion === 5 || cache.schemaVersion === 6) && typeof cache.updatedAt === "number" && Number.isFinite(cache.updatedAt) && cache.updatedAt >= 0 && isStringEntries(cache.entries) && [
-      cache.renderIdsByDbfId,
-      cache.namesByDbfId,
-      cache.textsByDbfId,
-      cache.flavorsByDbfId,
-      cache.keywordEntries
-    ].every((entries) => entries === void 0 || isStringEntries(entries));
-  }
-  function readCardCache() {
-    try {
-      const cached = GM_getValue(cacheKey);
-      return isValidCache(cached) ? cached : void 0;
-    } catch {
-      return void 0;
-    }
-  }
-  function localizationFromCache(cache, source) {
-    return {
-      updatedAt: cache.updatedAt,
-      dictionary: Object.fromEntries(cache.entries),
-      renderIdsByDbfId: Object.fromEntries(cache.renderIdsByDbfId ?? []),
-      namesByDbfId: Object.fromEntries(cache.namesByDbfId ?? []),
-      textsByDbfId: Object.fromEntries(cache.textsByDbfId ?? []),
-      flavorsByDbfId: Object.fromEntries(cache.flavorsByDbfId ?? []),
-      keywordDictionary: Object.fromEntries(cache.keywordEntries ?? []),
-      source
-    };
-  }
-  async function loadCardLocalization(forceRefresh = false) {
-    if (pendingNetworkLoad) return pendingNetworkLoad;
-    const validCache = readCardCache();
-    const cacheAge = validCache ? Date.now() - validCache.updatedAt : Infinity;
-    if (!forceRefresh && validCache && validCache.renderIdsByDbfId !== void 0 && validCache.namesByDbfId !== void 0 && validCache.textsByDbfId !== void 0 && validCache.flavorsByDbfId !== void 0 && validCache.keywordEntries !== void 0 && cacheAge >= 0 && cacheAge < cacheLifetime) {
-      return localizationFromCache(validCache, "cache");
-    }
-    pendingNetworkLoad = fetchCardLocalization(validCache).finally(() => {
-      pendingNetworkLoad = void 0;
-    });
-    return pendingNetworkLoad;
-  }
-  async function fetchCardLocalization(validCache) {
-    try {
-      const [englishCards, chineseCards] = await Promise.all([
-        requestJson(
-          `${dataBaseUrl}/enUS/cards.collectible.json`
-        ),
-        requestJson(`${dataBaseUrl}/zhCN/cards.json`)
-      ]);
-      const dictionary2 = buildCardDictionary(englishCards, chineseCards);
-      const keywordDictionary = buildCardKeywordDictionary(
-        englishCards,
-        chineseCards
-      );
-      const renderIdsByDbfId = buildCardRenderIds(chineseCards);
-      const namesByDbfId = buildCardNamesByDbfId(chineseCards);
-      const textsByDbfId = buildCardTextsByDbfId(chineseCards);
-      const flavorsByDbfId = buildCardFlavorsByDbfId(chineseCards);
-      const nextCache = {
-        schemaVersion: 6,
-        updatedAt: Date.now(),
-        entries: Object.entries(dictionary2),
-        renderIdsByDbfId: Object.entries(renderIdsByDbfId),
-        namesByDbfId: Object.entries(namesByDbfId),
-        textsByDbfId: Object.entries(textsByDbfId),
-        flavorsByDbfId: Object.entries(flavorsByDbfId),
-        keywordEntries: Object.entries(keywordDictionary)
-      };
-      try {
-        GM_setValue(cacheKey, nextCache);
-      } catch (error) {
-        console.warn("[HSGuru 中文助手] 卡牌翻译数据缓存写入失败。", error);
-      }
-      return {
-        updatedAt: nextCache.updatedAt,
-        dictionary: dictionary2,
-        renderIdsByDbfId,
-        namesByDbfId,
-        textsByDbfId,
-        flavorsByDbfId,
-        keywordDictionary,
-        source: "network"
-      };
-    } catch (error) {
-      if (validCache) {
-        return localizationFromCache(validCache, "stale-cache");
-      }
-      throw error;
-    }
-  }
-
   // src/i18n/resources.ts
   var emptyDictionary = {};
   function createTranslationResources(interfaceDictionary, cards) {
@@ -2419,9 +2499,8 @@
     return `${label}（拉取于 ${date.getFullYear()}-${month}-${day}）`;
   }
   function installHsguruZhCn() {
-    let translationResources = createTranslationResources(dictionary);
-    const translator = new PageTranslator(translationResources);
-    let cardRenderIdsByDbfId = {};
+    const translator = new PageTranslator(createTranslationResources(dictionary));
+    const updateDeckClassIcons = createDeckClassIconUpdater();
     let appliedCardLocalization;
     let isEnabled = localStorage.getItem(storageKey) !== "false";
     const originalDocumentLanguage = document.documentElement?.lang || "en";
@@ -2441,11 +2520,17 @@
       () => isEnabled,
       (text) => GM_setClipboard(text)
     );
+    function translateRoot(root) {
+      translator.translate(root);
+      if (appliedCardLocalization) {
+        localizeCardImages(root, appliedCardLocalization.renderIdsByDbfId);
+      }
+    }
     function translatePage() {
       if (!isEnabled || !document.documentElement) return;
       document.documentElement.lang = "zh-CN";
-      translator.translate(document.documentElement);
-      localizeCardImages(document.documentElement, cardRenderIdsByDbfId);
+      updateDeckClassIcons(true);
+      translateRoot(document.documentElement);
     }
     function toggleTranslation() {
       isEnabled = !isEnabled;
@@ -2453,6 +2538,7 @@
       if (isEnabled) {
         translatePage();
       } else if (document.documentElement) {
+        updateDeckClassIcons(false);
         translator.restore(document.documentElement);
         restoreCardImages(document.documentElement);
         document.documentElement.lang = originalDocumentLanguage;
@@ -2533,12 +2619,9 @@
             translator.restore(document.documentElement);
             restoreCardImages(document.documentElement);
           }
-          translationResources = createTranslationResources(
-            dictionary,
-            cardLocalization
+          translator.replaceResources(
+            createTranslationResources(dictionary, cardLocalization)
           );
-          translator.replaceResources(translationResources);
-          cardRenderIdsByDbfId = cardLocalization.renderIdsByDbfId;
           appliedCardLocalization = cardLocalization;
           translatePage();
           registerCardUpdateMenu();
@@ -2576,6 +2659,7 @@
       translatePage();
       const observer = new MutationObserver((mutations) => {
         if (!isEnabled) return;
+        updateDeckClassIcons(true);
         const candidates = [];
         for (const mutation of mutations) {
           if (mutation.type === "characterData" || mutation.type === "attributes" || mutation.type === "childList" && mutation.removedNodes.length > 0) {
@@ -2587,10 +2671,7 @@
           candidates,
           (node) => node.parentNode
         );
-        for (const root of roots) {
-          translator.translate(root);
-          localizeCardImages(root, cardRenderIdsByDbfId);
-        }
+        for (const root of roots) translateRoot(root);
       });
       observer.observe(document.documentElement, {
         childList: true,
