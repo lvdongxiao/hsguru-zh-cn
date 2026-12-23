@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict';
 import test, { type TestContext } from 'node:test';
-import { DOMParser, parseHTML } from 'linkedom';
+import { parseHTML } from 'linkedom';
 import { installDeckCopyButtonTranslation } from '../src/clipboard';
 import { runeImages } from '../src/data/rune-images';
 import { dictionary } from '../src/i18n/dictionary';
 import { PageTranslator } from '../src/i18n/page-translator';
 import { createTranslationResources } from '../src/i18n/resources';
 import { describeDeckRunes, runeIconSelector } from '../src/i18n/rune-icons';
+import { assertTransparentWebpIcons } from './helpers/webp';
 
 function setupDOM(t: TestContext, markup: string, path = '/decks') {
   const dom = parseHTML(`<html><body>${markup}</body></html>`);
@@ -356,21 +357,11 @@ test('translates and restores homepage badges, tooltips and dynamically added st
   assert.equal(root.innerHTML, originalMarkup);
 });
 
-test('embeds three self-contained vector rune images and describes their counts', () => {
-  for (const source of Object.values(runeImages)) {
-    assert.ok(source.startsWith('data:image/svg+xml;charset=utf-8,'));
-    const svg = decodeURIComponent(source.slice(source.indexOf(',') + 1));
-    const doc = new DOMParser().parseFromString(svg, 'image/svg+xml');
-    assert.equal(doc.documentElement.localName, 'svg');
-    assert.equal(doc.documentElement.getAttribute('viewBox'), '0 0 135 135');
-    assert.ok(doc.querySelectorAll('path').length > 0);
-    assert.equal(doc.querySelector('image, script, foreignObject'), null);
-    assert.equal(doc.querySelector('[href], [src]'), null);
-    assert.equal(svg.includes('data:image/png'), false);
-    for (const match of svg.matchAll(/url\(#([^)]+)\)/g)) {
-      assert.ok(doc.getElementById(match[1]));
-    }
-  }
+test('embeds distinct 48px transparent WebP images for blood, frost and unholy runes', () => {
+  assertTransparentWebpIcons([runeImages.B, runeImages.F, runeImages.U], 3);
+});
+
+test('describes the counts of each rune in a deck title', () => {
   assert.equal(describeDeckRunes(['B', 'U', 'U']), '鲜血 ×1、邪恶 ×2');
   assert.equal(describeDeckRunes(['B', 'F', 'U']), '鲜血 ×1、冰霜 ×1、邪恶 ×1');
   assert.equal(describeDeckRunes(['B', 'B', 'U', 'U']), '鲜血 ×2、邪恶 ×2');
@@ -391,7 +382,7 @@ test('decorates deck titles without replacing their text node or altering site a
   assert.equal(link.getAttribute('phx-value-name'), 'BUU Egg DK');
   const icons = link.querySelector(runeIconSelector)!;
   assert.equal(icons.getAttribute('aria-label'), '鲜血 ×1、邪恶 ×2');
-  assert.equal(icons.getAttribute('title'), '鲜血 ×1、邪恶 ×2');
+  assert.equal(icons.hasAttribute('title'), false);
   assert.equal(icons.getAttribute('role'), 'img');
   assert.equal(icons.textContent, '');
   assert.deepEqual(
@@ -670,7 +661,7 @@ test('handles new, changed, removed and site-replaced rune titles', (t) => {
   node.data = 'FFF Frost DK';
   translator.translate(node);
   assert.equal(
-    link.querySelector(runeIconSelector)!.getAttribute('title'),
+    link.querySelector(runeIconSelector)!.getAttribute('aria-label'),
     '冰霜 ×3',
   );
   assert.equal(link.textContent, '冰霜DK');

@@ -716,6 +716,21 @@ export const dictionary: Readonly<Record<string, string>> = {
   'Curse of Naxxramas': '纳克萨玛斯的诅咒',
 };
 
+/** 站点职业图标标识对应的词典键，供图片替代文本和徽记提示共用。 */
+export const classIconNames: Readonly<Record<string, string>> = {
+  deathknight: 'Death Knight',
+  demonhunter: 'Demon Hunter',
+  druid: 'Druid',
+  hunter: 'Hunter',
+  mage: 'Mage',
+  paladin: 'Paladin',
+  priest: 'Priest',
+  rogue: 'Rogue',
+  shaman: 'Shaman',
+  warlock: 'Warlock',
+  warrior: 'Warrior',
+};
+
 /** 新建对战的字段及摘要，避免改变版本筛选中的 Bans 和导航中的 Decks。 */
 export const matchFormLabels: Readonly<Record<string, string>> = {
   Bans: '禁用套牌数',

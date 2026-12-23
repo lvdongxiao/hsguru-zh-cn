@@ -12,6 +12,7 @@ import {
   loadCardLocalization,
   type CardLocalization,
 } from './data/card-dictionary';
+import { createDeckClassIconUpdater } from './deck-class-icons';
 import { dictionary } from './i18n/dictionary';
 import { PageTranslator, translatableAttributes } from './i18n/page-translator';
 import { createTranslationResources } from './i18n/resources';
@@ -34,6 +35,7 @@ function cardUpdateMenuLabel(updatedAt?: number): string {
 export function installHsguruZhCn(): void {
   let translationResources = createTranslationResources(dictionary);
   const translator = new PageTranslator(translationResources);
+  const updateDeckClassIcons = createDeckClassIconUpdater();
   let cardRenderIdsByDbfId: Readonly<Record<string, string>> = {};
   let appliedCardLocalization: CardLocalization | undefined;
   let isEnabled = localStorage.getItem(storageKey) !== 'false';
@@ -60,6 +62,7 @@ export function installHsguruZhCn(): void {
   function translatePage(): void {
     if (!isEnabled || !document.documentElement) return;
     document.documentElement.lang = 'zh-CN';
+    updateDeckClassIcons(true);
     translator.translate(document.documentElement);
     localizeCardImages(document.documentElement, cardRenderIdsByDbfId);
   }
@@ -71,6 +74,7 @@ export function installHsguruZhCn(): void {
     if (isEnabled) {
       translatePage();
     } else if (document.documentElement) {
+      updateDeckClassIcons(false);
       translator.restore(document.documentElement);
       restoreCardImages(document.documentElement);
       document.documentElement.lang = originalDocumentLanguage;
@@ -216,6 +220,7 @@ export function installHsguruZhCn(): void {
 
     const observer = new MutationObserver((mutations) => {
       if (!isEnabled) return;
+      updateDeckClassIcons(true);
 
       const candidates: Node[] = [];
       for (const mutation of mutations) {

@@ -5,7 +5,7 @@ import {
   translateCardTextByHref,
 } from './card-text';
 import { splitDeckRunePrefix, translateDeckName } from './deck-names';
-import { matchFormLabels } from './dictionary';
+import { classIconNames, matchFormLabels } from './dictionary';
 import {
   translateDurationValue,
   translateFavoriteSearchDetail,
@@ -38,20 +38,6 @@ export const translatableAttributes = [
 
 type TranslatableAttribute = (typeof translatableAttributes)[number];
 type CardDetailField = 'name' | 'text' | 'flavor' | 'keywords';
-
-const classIconNames: Readonly<Record<string, string>> = {
-  deathknight: 'Death Knight',
-  demonhunter: 'Demon Hunter',
-  druid: 'Druid',
-  hunter: 'Hunter',
-  mage: 'Mage',
-  paladin: 'Paladin',
-  priest: 'Priest',
-  rogue: 'Rogue',
-  shaman: 'Shaman',
-  warlock: 'Warlock',
-  warrior: 'Warrior',
-};
 
 const deckNameDropdownNames = new Set([
   'Archetype',

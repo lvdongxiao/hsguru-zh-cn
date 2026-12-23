@@ -17,14 +17,12 @@ export function describeDeckRunes(runes: readonly DeckRune[]): string {
     .join('、');
 }
 
-/** 使用参照游戏重绘的矢量符文；不添加文本，避免污染站点的复制标题。 */
+/** 使用游戏原图显示符文，不添加文本，避免影响站点复制套牌名称。 */
 export function createDeckRuneIcons(runes: readonly DeckRune[]): HTMLElement {
   const group = document.createElement('span');
   group.setAttribute('data-hsguru-zh-runes', '');
   group.setAttribute('role', 'img');
-  const description = describeDeckRunes(runes);
-  group.setAttribute('aria-label', description);
-  group.setAttribute('title', description);
+  group.setAttribute('aria-label', describeDeckRunes(runes));
   Object.assign(group.style, {
     display: 'inline-flex',
     alignItems: 'center',

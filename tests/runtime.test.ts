@@ -19,6 +19,8 @@ function setupRuntime(t: TestContext, cache?: unknown, path = '/') {
   let nextId = 0;
   const windowStub = {
     location: new URL(path, 'https://www.hsguru.com/'),
+    addEventListener: dom.addEventListener.bind(dom),
+    removeEventListener: dom.removeEventListener.bind(dom),
     navigator: {},
     requestAnimationFrame: () => 0,
     setTimeout: () => 0,
@@ -204,4 +206,134 @@ test('a failed shared startup update preserves cached text and allows a later me
   assert.equal(runtime.name(), '新译名');
   assert.equal(runtime.notice(), '卡牌翻译数据已更新（1 张）');
   assert.equal(runtime.applyResources.mock.callCount(), 2);
+});
+
+test('deck emblems load on direct detail visits and ignore unrelated routes', async (t) => {
+  const runtime = setupRuntime(
+    t,
+    createCardCache(),
+    '/deck/43865456/?format=2',
+  );
+  const styles = () =>
+    runtime.document.querySelectorAll('style[data-hsguru-zh-deck-classes]');
+  await settle();
+  assert.equal(styles().length, 1);
+  runtime.clickMenu('切换为英文');
+  assert.equal(styles().length, 0);
+  runtime.clickMenu('切换为中文');
+  assert.equal(styles().length, 1);
+
+  for (const path of [
+    '/deck/123/edit',
+    '/deck/abc',
+    '/deck/',
+    '/decks/other',
+  ]) {
+    window.location.pathname = path;
+    runtime.document.querySelector('main')!.textContent = path;
+    await settle();
+    assert.equal(styles().length, 0, path);
+  }
+});
+
+test('clears the old tooltip when a grid entry changes only its class', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { document } = setupRuntime(t, createCardCache(), '/decks');
+  const main = document.querySelector('main')!;
+  main.innerHTML = `<div class="decklist-info mage"><div class="level">
+    <div class="deck-text"><h2 class="deck-title">Deck</h2></div>
+    <div class="level-right"></div>
+  </div></div>`;
+  await settle();
+  const grid = main.querySelector('.decklist-info')!;
+  const end = grid.querySelector('.level-right')!;
+  const tooltip = () =>
+    document.querySelector('[role="tooltip"]:not([hidden])');
+  const hover = () => {
+    end.dispatchEvent(
+      new document.defaultView!.Event('mouseover', { bubbles: true }),
+    );
+    t.mock.timers.tick(150);
+  };
+  hover();
+  await settle();
+  assert.equal(tooltip()?.textContent, '法师');
+  grid.className = 'decklist-info hunter';
+  await settle();
+  assert.equal(tooltip()?.textContent, undefined);
+  hover();
+  assert.equal(tooltip()?.textContent, '猎人');
+});
+
+test('deck emblems survive list to detail navigation and the translation toggle', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const runtime = setupRuntime(t, createCardCache(), '/');
+  const { document } = runtime;
+  const styles = () =>
+    document.querySelectorAll('style[data-hsguru-zh-deck-classes]');
+  await settle();
+  assert.equal(styles().length, 0);
+
+  window.location.pathname = '/decks';
+  const main = document.querySelector('main')!;
+  main.innerHTML = `<div class="decklist-info deathknight"><div class="level is-mobile">
+    <div><button data-clipboard-text="### XL BUU Egg DK" phx-click="copy"></button></div>
+    <div class="level-left deck-text"><h2 class="deck-title"><span><a href="/deck/1">XL BUU Egg DK</a></span></h2></div>
+    <div class="level-right"></div>
+  </div></div>`;
+  const original = main.innerHTML;
+  await settle();
+  assert.equal(styles().length, 1);
+  assert.equal(main.querySelector('a')!.textContent, 'XL蛋DK');
+  assert.equal(main.querySelectorAll('a img').length, 3);
+  assert.equal(
+    main.querySelector('button')!.getAttribute('data-clipboard-text'),
+    '### XL BUU Egg DK',
+  );
+  assert.equal(main.querySelector('button')!.getAttribute('phx-click'), 'copy');
+  const end = main.querySelector('.level-right')!;
+  const hover = () =>
+    end.dispatchEvent(
+      new document.defaultView!.Event('mouseover', { bubbles: true }),
+    );
+  hover();
+  t.mock.timers.tick(150);
+  await settle();
+  const tooltip = () => document.querySelector('[role="tooltip"]');
+  assert.equal(tooltip()?.textContent, '死亡骑士');
+  assert.equal(end.hasAttribute('title'), false);
+  assert.equal(
+    main.querySelector('[data-hsguru-zh-runes]')!.getAttribute('aria-label'),
+    '鲜血 ×1、邪恶 ×2',
+  );
+  runtime.clickMenu('切换为英文');
+  await settle();
+  hover();
+  t.mock.timers.tick(150);
+  assert.equal(tooltip(), null);
+  assert.equal(end.hasAttribute('title'), false);
+  assert.equal(styles().length, 0);
+  assert.equal(main.innerHTML, original);
+
+  runtime.clickMenu('切换为中文');
+  await settle();
+  assert.equal(styles().length, 1);
+  const listStyle = styles()[0];
+  window.location.pathname = '/deck/1';
+  main.innerHTML = original.replace(
+    'href="/deck/1"',
+    'href="/archetype/Egg%20DK"',
+  );
+  await settle();
+  assert.equal(styles().length, 1);
+  assert.equal(styles()[0], listStyle);
+  assert.equal(main.querySelectorAll('a img').length, 3);
+  window.location.pathname = '/decks';
+  main.innerHTML = original;
+  await settle();
+  assert.equal(styles()[0], listStyle);
+  window.location.pathname = '/decks/other';
+  main.textContent = 'Home';
+  await settle();
+  assert.equal(styles().length, 0);
 });
