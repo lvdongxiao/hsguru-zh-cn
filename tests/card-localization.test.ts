@@ -28,6 +28,9 @@ test('uses a complete fresh cache and still fetches on manual refresh', async (t
     updated.updatedAt,
     (storage.writes[0] as typeof cache).updatedAt,
   );
+  const reloaded = loadCardLocalization();
+  assert.equal(storage.requests.length, 2);
+  assert.deepEqual(await reloaded, { ...updated, source: 'cache' });
 });
 
 test('shares startup network loading with manual refresh and releases the task after success', async (t) => {
@@ -86,6 +89,7 @@ test('releases a rejected shared task so a later update can succeed', async (t) 
 test('ignores malformed cache entries and replaces them from the network', async (t) => {
   const storage = setupCardStorage(t);
   const invalidEntries: unknown[] = [
+    undefined,
     null,
     {},
     [null],
@@ -108,6 +112,7 @@ test('ignores malformed cache entries and replaces them from the network', async
     undefined,
     null,
     {},
+    { ...createCardCache(), schemaVersion: 5 },
     { ...createCardCache(), schemaVersion: 99 },
     ...[NaN, Infinity, -1, 'today'].map((updatedAt) => ({
       ...createCardCache(),
@@ -132,38 +137,20 @@ test('ignores malformed cache entries and replaces them from the network', async
   }
 });
 
-test('does not use a malformed cache as a network failure fallback', async (t) => {
-  const storage = setupCardStorage(t, {
-    ...createCardCache(),
-    namesByDbfId: [null],
-  });
-  const loading = loadCardLocalization();
-  const rejected = assert.rejects(loading, /网络请求失败/);
-  storage.failNetwork();
-  await rejected;
+test('does not fall back to incomplete, malformed or unsupported caches', async (t) => {
+  const storage = setupCardStorage(t);
+  for (const invalid of [
+    { namesByDbfId: undefined },
+    { namesByDbfId: [null] },
+    { schemaVersion: 5 },
+  ]) {
+    storage.setCache({ ...createCardCache(), ...invalid });
+    const start = storage.requests.length;
+    const rejected = assert.rejects(loadCardLocalization(), /网络请求失败/);
+    storage.failNetwork(start);
+    await rejected;
+  }
   assert.equal(storage.writes.length, 0);
-});
-
-test('refreshes incomplete legacy cache and retains its usable data on failure', async (t) => {
-  const updatedAt = Date.now() - 86_400_000;
-  const storage = setupCardStorage(t, {
-    schemaVersion: 1,
-    updatedAt,
-    entries: [['Example Card', '旧缓存译名']],
-  });
-  const loading = loadCardLocalization();
-  assert.equal(storage.requests.length, 2);
-  storage.failNetwork();
-  assert.deepEqual(await loading, {
-    updatedAt,
-    dictionary: { 'Example Card': '旧缓存译名' },
-    renderIdsByDbfId: {},
-    namesByDbfId: {},
-    textsByDbfId: {},
-    flavorsByDbfId: {},
-    keywordDictionary: {},
-    source: 'stale-cache',
-  });
 });
 
 test('does not treat future-dated cache as fresh', async (t) => {

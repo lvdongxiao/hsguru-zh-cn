@@ -52,22 +52,6 @@ export function translateCardTextByHref(
   return localized ? replacePreservingWhitespace(source, localized) : source;
 }
 
-export function translateCardDetailTextByHref(
-  source: string,
-  href: string,
-  field: 'name' | 'text' | 'flavor',
-  namesByDbfId: TranslationDictionary,
-  textsByDbfId: TranslationDictionary,
-  flavorsByDbfId: TranslationDictionary,
-): string {
-  const fields = {
-    name: namesByDbfId,
-    text: textsByDbfId,
-    flavor: flavorsByDbfId,
-  };
-  return translateCardTextByHref(source, href, fields[field]);
-}
-
 export function translateCardKeywords(
   source: string,
   dictionary: TranslationDictionary,

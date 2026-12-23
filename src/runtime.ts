@@ -33,10 +33,8 @@ function cardUpdateMenuLabel(updatedAt?: number): string {
 
 /** 安装用户脚本运行时。模块导入本身不会修改页面或浏览器原型。 */
 export function installHsguruZhCn(): void {
-  let translationResources = createTranslationResources(dictionary);
-  const translator = new PageTranslator(translationResources);
+  const translator = new PageTranslator(createTranslationResources(dictionary));
   const updateDeckClassIcons = createDeckClassIconUpdater();
-  let cardRenderIdsByDbfId: Readonly<Record<string, string>> = {};
   let appliedCardLocalization: CardLocalization | undefined;
   let isEnabled = localStorage.getItem(storageKey) !== 'false';
   const originalDocumentLanguage = document.documentElement?.lang || 'en';
@@ -59,12 +57,18 @@ export function installHsguruZhCn(): void {
     (text) => GM_setClipboard(text),
   );
 
+  function translateRoot(root: Node): void {
+    translator.translate(root);
+    if (appliedCardLocalization) {
+      localizeCardImages(root, appliedCardLocalization.renderIdsByDbfId);
+    }
+  }
+
   function translatePage(): void {
     if (!isEnabled || !document.documentElement) return;
     document.documentElement.lang = 'zh-CN';
     updateDeckClassIcons(true);
-    translator.translate(document.documentElement);
-    localizeCardImages(document.documentElement, cardRenderIdsByDbfId);
+    translateRoot(document.documentElement);
   }
 
   function toggleTranslation(): void {
@@ -174,12 +178,9 @@ export function installHsguruZhCn(): void {
           translator.restore(document.documentElement);
           restoreCardImages(document.documentElement);
         }
-        translationResources = createTranslationResources(
-          dictionary,
-          cardLocalization,
+        translator.replaceResources(
+          createTranslationResources(dictionary, cardLocalization),
         );
-        translator.replaceResources(translationResources);
-        cardRenderIdsByDbfId = cardLocalization.renderIdsByDbfId;
         appliedCardLocalization = cardLocalization;
         translatePage();
         registerCardUpdateMenu();
@@ -238,10 +239,7 @@ export function installHsguruZhCn(): void {
         candidates,
         (node) => node.parentNode as Node | null,
       );
-      for (const root of roots) {
-        translator.translate(root);
-        localizeCardImages(root, cardRenderIdsByDbfId);
-      }
+      for (const root of roots) translateRoot(root);
     });
 
     observer.observe(document.documentElement, {

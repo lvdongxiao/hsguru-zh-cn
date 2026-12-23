@@ -1,4 +1,4 @@
-export interface LocalizedCard {
+interface LocalizedCard {
   id: string;
   dbfId?: number;
   name?: string;
@@ -6,15 +6,17 @@ export interface LocalizedCard {
   flavor?: string;
 }
 
+const cacheSchemaVersion = 6;
+
 interface CardDictionaryCache {
-  schemaVersion: 1 | 2 | 3 | 4 | 5 | 6;
+  schemaVersion: typeof cacheSchemaVersion;
   updatedAt: number;
   entries: Array<[string, string]>;
-  renderIdsByDbfId?: Array<[string, string]>;
-  namesByDbfId?: Array<[string, string]>;
-  textsByDbfId?: Array<[string, string]>;
-  flavorsByDbfId?: Array<[string, string]>;
-  keywordEntries?: Array<[string, string]>;
+  renderIdsByDbfId: Array<[string, string]>;
+  namesByDbfId: Array<[string, string]>;
+  textsByDbfId: Array<[string, string]>;
+  flavorsByDbfId: Array<[string, string]>;
+  keywordEntries: Array<[string, string]>;
 }
 
 export interface CardLocalization {
@@ -188,23 +190,16 @@ function isValidCache(value: unknown): value is CardDictionaryCache {
   if (!value || typeof value !== 'object') return false;
   const cache = value as Partial<CardDictionaryCache>;
   return (
-    (cache.schemaVersion === 1 ||
-      cache.schemaVersion === 2 ||
-      cache.schemaVersion === 3 ||
-      cache.schemaVersion === 4 ||
-      cache.schemaVersion === 5 ||
-      cache.schemaVersion === 6) &&
+    cache.schemaVersion === cacheSchemaVersion &&
     typeof cache.updatedAt === 'number' &&
     Number.isFinite(cache.updatedAt) &&
     cache.updatedAt >= 0 &&
     isStringEntries(cache.entries) &&
-    [
-      cache.renderIdsByDbfId,
-      cache.namesByDbfId,
-      cache.textsByDbfId,
-      cache.flavorsByDbfId,
-      cache.keywordEntries,
-    ].every((entries) => entries === undefined || isStringEntries(entries))
+    isStringEntries(cache.renderIdsByDbfId) &&
+    isStringEntries(cache.namesByDbfId) &&
+    isStringEntries(cache.textsByDbfId) &&
+    isStringEntries(cache.flavorsByDbfId) &&
+    isStringEntries(cache.keywordEntries)
   );
 }
 
@@ -225,11 +220,11 @@ function localizationFromCache(
   return {
     updatedAt: cache.updatedAt,
     dictionary: Object.fromEntries(cache.entries),
-    renderIdsByDbfId: Object.fromEntries(cache.renderIdsByDbfId ?? []),
-    namesByDbfId: Object.fromEntries(cache.namesByDbfId ?? []),
-    textsByDbfId: Object.fromEntries(cache.textsByDbfId ?? []),
-    flavorsByDbfId: Object.fromEntries(cache.flavorsByDbfId ?? []),
-    keywordDictionary: Object.fromEntries(cache.keywordEntries ?? []),
+    renderIdsByDbfId: Object.fromEntries(cache.renderIdsByDbfId),
+    namesByDbfId: Object.fromEntries(cache.namesByDbfId),
+    textsByDbfId: Object.fromEntries(cache.textsByDbfId),
+    flavorsByDbfId: Object.fromEntries(cache.flavorsByDbfId),
+    keywordDictionary: Object.fromEntries(cache.keywordEntries),
     source,
   };
 }
@@ -245,11 +240,6 @@ export async function loadCardLocalization(
   if (
     !forceRefresh &&
     validCache &&
-    validCache.renderIdsByDbfId !== undefined &&
-    validCache.namesByDbfId !== undefined &&
-    validCache.textsByDbfId !== undefined &&
-    validCache.flavorsByDbfId !== undefined &&
-    validCache.keywordEntries !== undefined &&
     cacheAge >= 0 &&
     cacheAge < cacheLifetime
   ) {
@@ -282,7 +272,7 @@ async function fetchCardLocalization(
     const textsByDbfId = buildCardTextsByDbfId(chineseCards);
     const flavorsByDbfId = buildCardFlavorsByDbfId(chineseCards);
     const nextCache: CardDictionaryCache = {
-      schemaVersion: 6,
+      schemaVersion: cacheSchemaVersion,
       updatedAt: Date.now(),
       entries: Object.entries(dictionary),
       renderIdsByDbfId: Object.entries(renderIdsByDbfId),

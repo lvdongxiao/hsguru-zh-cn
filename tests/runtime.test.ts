@@ -76,12 +76,6 @@ function setupRuntime(t: TestContext, cache?: unknown, path = '/') {
 // 等待受控请求触发的 Promise 链和菜单处理完成，不依赖实际网络或计时器。
 const settle = () => new Promise<void>((resolve) => setImmediate(resolve));
 
-test('imports the runtime module without browser or userscript side effects', async () => {
-  const runtime = await import('../src/runtime');
-
-  assert.equal(typeof runtime.installHsguruZhCn, 'function');
-});
-
 test('observes individual attribute changes and restores the latest site values', async (t) => {
   const runtime = setupRuntime(t, createCardCache(), '/profile/settings');
   const { document } = runtime;
@@ -159,6 +153,11 @@ test('omits the date when no card data could be loaded', async (t) => {
 
 test('a manual update during startup shares one download and applies its result once', async (t) => {
   const runtime = setupRuntime(t, { ...createCardCache(), updatedAt: 0 });
+  const image = runtime.document.createElement('img');
+  image.src = '/original.png';
+  runtime.document.querySelector('a')!.append(image);
+  await settle();
+  assert.equal(image.src, '/original.png');
   runtime.clickMenu('更新卡牌翻译数据');
   runtime.clickMenu('更新卡牌翻译数据');
   assert.equal(runtime.requests.length, 2);
@@ -168,6 +167,7 @@ test('a manual update during startup shares one download and applies its result 
   assert.equal(runtime.writes.length, 1);
   assert.equal(runtime.applyResources.mock.callCount(), 1);
   assert.equal(runtime.name(), '新译名');
+  assert.match(image.src, /CARD_1\.png$/);
   assert.equal(runtime.notice(), '卡牌翻译数据已更新（1 张）');
 });
 

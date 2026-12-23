@@ -1,7 +1,7 @@
 import type { TranslationResources } from './page-translator';
 import type { TranslationDictionary } from './text';
 
-export interface CardTranslationResources {
+interface CardTranslationResources {
   dictionary: TranslationDictionary;
   namesByDbfId: TranslationDictionary;
   textsByDbfId: TranslationDictionary;

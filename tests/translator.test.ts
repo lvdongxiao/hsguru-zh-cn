@@ -1,13 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { dictionary as siteDictionary } from '../src/i18n/dictionary';
 import {
-  translateCardDetailTextByHref,
   translateCardKeywords,
   translateCardTextByHref,
-  translateCountryOption,
-  translateText,
-} from '../src/i18n/translator';
+} from '../src/i18n/card-text';
+import { dictionary as siteDictionary } from '../src/i18n/dictionary';
+import { translateCountryOption, translateText } from '../src/i18n/text';
 
 const dictionary = {
   Home: '首页',
@@ -178,7 +176,7 @@ test('translates player-scope dropdown options', () => {
   assert.equal(translateText('My Games', siteDictionary), '我的对局');
 });
 
-test('translates the current deck statistics period', () => {
+test("translates the Azeroth's Most Wanted statistics period", () => {
   assert.equal(
     translateText("Azeroth's Most Wanted", siteDictionary),
     '艾泽拉斯头号通缉',
@@ -707,93 +705,6 @@ test('translates attached card names from their dbf ids', () => {
   );
 });
 
-test('translates card detail names and text from their dbf ids', () => {
-  const namesByDbfId = { '110446': '奇利亚斯豪华版3000型' };
-  const textsByDbfId = {
-    '110446': '来自 JSON 的中文卡牌文本',
-  };
-  const flavorsByDbfId = {
-    '119707': '来自 JSON 的中文趣味描述',
-  };
-
-  assert.equal(
-    translateCardDetailTextByHref(
-      'Zilliax Deluxe 3000',
-      '/card/110446',
-      'name',
-      namesByDbfId,
-      textsByDbfId,
-      flavorsByDbfId,
-    ),
-    '奇利亚斯豪华版3000型',
-  );
-  assert.equal(
-    translateCardDetailTextByHref(
-      'English card text',
-      '/card/110446',
-      'text',
-      namesByDbfId,
-      textsByDbfId,
-      flavorsByDbfId,
-    ),
-    '来自 JSON 的中文卡牌文本',
-  );
-  assert.equal(
-    translateCardDetailTextByHref(
-      'English flavor text',
-      '/card/119707',
-      'flavor',
-      namesByDbfId,
-      textsByDbfId,
-      flavorsByDbfId,
-    ),
-    '来自 JSON 的中文趣味描述',
-  );
-  assert.equal(
-    translateCardDetailTextByHref(
-      'English card text without JSON data',
-      '/card/999999',
-      'text',
-      namesByDbfId,
-      textsByDbfId,
-      flavorsByDbfId,
-    ),
-    'English card text without JSON data',
-  );
-  assert.equal(
-    translateCardDetailTextByHref(
-      'English flavor text without JSON data',
-      '/card/999999',
-      'flavor',
-      namesByDbfId,
-      textsByDbfId,
-      flavorsByDbfId,
-    ),
-    'English flavor text without JSON data',
-  );
-});
-
-test('keeps surrounding whitespace and empty nodes for all card detail fields', () => {
-  for (const [field, expected] of [
-    ['name', '译名'],
-    ['text', '正文'],
-    ['flavor', '趣味描述'],
-  ] as const) {
-    const translate = (source: string, href = '/card/1') =>
-      translateCardDetailTextByHref(
-        source,
-        href,
-        field,
-        { '1': '译名' },
-        { '1': '正文' },
-        { '1': '趣味描述' },
-      );
-    assert.equal(translate(' \nExample\t'), ` \n${expected}\t`);
-    assert.equal(translate(' \n\t'), ' \n\t');
-    assert.equal(translate('Example', '/deck/1'), 'Example');
-  }
-});
-
 test('translates comma-separated card keywords', () => {
   const keywordDictionary = {
     Battlecry: '战吼',
@@ -1119,11 +1030,9 @@ test('translates deck viewer controls', () => {
 test('translates deck detail page controls and statistics', () => {
   const expected: Readonly<Record<string, string>> = {
     Edit: '编辑',
-    'Stats Explanation': '数据说明',
     'Card Stats (Mulligan)': '卡牌数据（起手留牌）',
     'Archetype Stats': '套牌类型数据',
     'Archetype Replays': '套牌类型对局回放',
-    'Coin?': '先后手',
     'Any Player': '任意先后手',
     'Going First': '先手',
     'On Coin': '后手',

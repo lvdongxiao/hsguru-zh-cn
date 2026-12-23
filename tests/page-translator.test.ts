@@ -7,12 +7,13 @@ import { dictionary } from '../src/i18n/dictionary';
 import { PageTranslator } from '../src/i18n/page-translator';
 import { createTranslationResources } from '../src/i18n/resources';
 import { describeDeckRunes, runeIconSelector } from '../src/i18n/rune-icons';
+import { installTestGlobals } from './helpers/card-localization';
 import { assertTransparentWebpIcons } from './helpers/webp';
 
 function setupDOM(t: TestContext, markup: string, path = '/decks') {
   const dom = parseHTML(`<html><body>${markup}</body></html>`);
   const { document } = dom;
-  const globals = {
+  installTestGlobals(t, {
     document,
     window: {
       location: new URL(path, 'https://www.hsguru.com'),
@@ -25,15 +26,7 @@ function setupDOM(t: TestContext, markup: string, path = '/decks') {
     HTMLElement: dom.window.HTMLElement,
     HTMLOptionElement: dom.window.HTMLOptionElement,
     NodeFilter: { SHOW_ELEMENT: 1, SHOW_TEXT: 4 },
-  };
-  for (const [name, value] of Object.entries(globals)) {
-    const original = Object.getOwnPropertyDescriptor(globalThis, name);
-    Object.defineProperty(globalThis, name, { configurable: true, value });
-    t.after(() => {
-      if (original) Object.defineProperty(globalThis, name, original);
-      else Reflect.deleteProperty(globalThis, name);
-    });
-  }
+  });
   const translator = new PageTranslator(createTranslationResources(dictionary));
   return { document, translator, Event: dom.window.Event };
 }
@@ -286,6 +279,72 @@ test('resolves card names independently of game modes after card data arrives', 
   assert.equal(card.title, '绝命乱斗（法术）');
   translator.restore(root);
   assert.equal(root.innerHTML, original);
+});
+
+test('keeps card detail values separate from matching UI labels while data loads', (t) => {
+  const { document, translator } = setupDOM(
+    t,
+    `<main><span>Draw</span><table>
+      <tr><td>Text</td><td>Draw</td></tr>
+      <tr><td>Flavor Text</td><td>Brawl</td></tr>
+      <tr><td>Keywords</td><td>Attack</td></tr>
+    </table></main>`,
+    '/card/1',
+  );
+  const root = document.querySelector('main')!;
+  const original = root.innerHTML;
+  const values = () =>
+    [...root.querySelectorAll('td:last-child')].map((cell) => cell.textContent);
+  translator.translate(root);
+  assert.equal(root.querySelector('span')!.textContent, '平局');
+  assert.deepEqual(values(), ['Draw', 'Brawl', 'Attack']);
+
+  translator.replaceResources({
+    ...createTranslationResources(dictionary),
+    cardTextsByDbfId: { '1': '抽牌' },
+    cardFlavorsByDbfId: { '1': '一场混战' },
+    cardKeywordDictionary: { Attack: '攻击' },
+  });
+  translator.translate(root);
+  assert.deepEqual(values(), ['抽牌', '一场混战', '攻击']);
+  translator.restore(root);
+  assert.equal(root.innerHTML, original);
+});
+
+test('translates card detail fields by dbf id and restores whitespace and empty cells', (t) => {
+  const { document, translator } = setupDOM(
+    t,
+    `<main><table>
+    <tr><td>Text</td><td> \nExample text\t</td></tr>
+    <tr><td>Flavor Text</td><td> Example flavor </td></tr>
+    <tr><td>Keywords</td><td>Battlecry</td></tr>
+    <tr><td>Text</td><td> \n\t</td></tr>
+  </table></main>`,
+    '/card/1',
+  );
+  const root = document.querySelector('main')!;
+  const original = root.innerHTML;
+  const values = () =>
+    [...root.querySelectorAll('td:last-child')].map((cell) => cell.textContent);
+  const english = values();
+  translator.replaceResources({
+    ...createTranslationResources(dictionary),
+    cardTextsByDbfId: { '1': '正文' },
+    cardFlavorsByDbfId: { '1': '趣味文字' },
+    cardKeywordDictionary: { Battlecry: '战吼' },
+  });
+  translator.translate(root);
+  assert.deepEqual(values(), [' \n正文\t', ' 趣味文字 ', '战吼', ' \n\t']);
+  translator.restore(root);
+  assert.equal(root.innerHTML, original);
+
+  window.location.pathname = '/card/2';
+  translator.translate(root);
+  assert.deepEqual(values().slice(0, 2), english.slice(0, 2));
+  translator.restore(root);
+  window.location.pathname = '/deck/1';
+  translator.translate(root);
+  assert.deepEqual(values(), english);
 });
 
 test('preserves whitespace in deck names and native rune options', (t) => {

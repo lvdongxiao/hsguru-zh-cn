@@ -63,36 +63,20 @@ test('drops rune prefixes only from the copied title and preserves the full deck
   );
 });
 
-test('copies the same rune-free title from original and decorated DOM names', () => {
+test('copies translated titles and omits runes from original and decorated names', () => {
   const code = hsguruCopiedDeck.split('\n')[1];
   const url = 'https://www.hsguru.com/deck/123';
-  for (const name of ['BUU Egg DK', '蛋DK']) {
+  for (const [name, title] of [
+    ['Two-Bit Rogue', '二费贼'],
+    ['BUU Egg DK', '蛋DK'],
+    ['蛋DK', '蛋DK'],
+    ['XL BUU Egg DK', 'XL蛋DK'],
+  ]) {
     assert.equal(
       createHsguruDeckCopyText(name, code, url),
-      `### 蛋DK\n${code}\n### You can view this deck at ${url}`,
+      `### ${title}\n${code}\n### You can view this deck at ${url}`,
     );
   }
-  assert.equal(
-    createHsguruDeckCopyText('XL BUU Egg DK', code, url).split('\n')[0],
-    '### XL蛋DK',
-  );
-});
-
-test('the clipboard wrapper strips runes only while translation is enabled', async () => {
-  const source = hsguruCopiedDeck.replace('Zee Shaman', 'BUU Egg DK');
-  const writes: string[] = [];
-  const clipboard = {
-    async writeText(text: string) {
-      writes.push(text);
-    },
-  };
-  let enabled = true;
-  installDeckClipboardTranslation(clipboard, () => enabled);
-  await clipboard.writeText(source);
-  enabled = false;
-  await clipboard.writeText(source);
-  assert.equal(writes[0], source.replace('BUU Egg DK', '蛋DK'));
-  assert.equal(writes[1], source);
 });
 
 test('translates deckviewer ClipboardJS text for a dynamically added deck', () => {
@@ -105,21 +89,6 @@ test('translates deckviewer ClipboardJS text for a dynamically added deck', () =
   assert.equal(
     translateCopiedDeckText(deckviewerText).split('\n')[0],
     '### 复制机械骑',
-  );
-});
-
-test('creates the exact translated text written by the intercepted copy button', () => {
-  assert.equal(
-    createHsguruDeckCopyText(
-      'Two-Bit Rogue',
-      'AAECAaIHBpegBM2eBoaoB4eoB4ioB4jZBwz3nwTQngbZogb3gQfBlweaswf5wwfVxQeh2AeN2ge/9wfl9wcAAA==',
-      'https://www.hsguru.com/deck/41070707',
-    ),
-    [
-      '### 二费贼',
-      'AAECAaIHBpegBM2eBoaoB4eoB4ioB4jZBwz3nwTQngbZogb3gQfBlweaswf5wwfVxQeh2AeN2ge/9wfl9wcAAA==',
-      '### You can view this deck at https://www.hsguru.com/deck/41070707',
-    ].join('\n'),
   );
 });
 
@@ -136,12 +105,19 @@ test('wraps clipboard writes and respects the translation toggle', async () => {
     installDeckClipboardTranslation(clipboard, () => enabled),
     true,
   );
-  await clipboard.writeText(wildDeck);
-  enabled = false;
-  await clipboard.writeText(wildDeck);
-
-  assert.equal(writes[0].split('\n')[0], '### XL血DK');
-  assert.equal(writes[1], wildDeck);
+  const runeDeck = hsguruCopiedDeck.replace('Zee Shaman', 'BUU Egg DK');
+  for (const deck of [wildDeck, runeDeck]) {
+    enabled = true;
+    await clipboard.writeText(deck);
+    enabled = false;
+    await clipboard.writeText(deck);
+  }
+  assert.deepEqual(writes, [
+    wildDeck.replace('XL Blood DK', 'XL血DK'),
+    wildDeck,
+    runeDeck.replace('BUU Egg DK', '蛋DK'),
+    runeDeck,
+  ]);
 });
 
 test('wraps a non-extensible browser-style clipboard through its prototype', async () => {

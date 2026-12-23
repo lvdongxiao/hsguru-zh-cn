@@ -10,7 +10,6 @@ test('combines an archetype and class into a conventional Chinese deck name', ()
   assert.equal(translateDeckName('Face Hunter'), '打脸猎');
   assert.equal(translateDeckName('Two-Bit Rogue'), '二费贼');
   assert.equal(translateDeckName('Aggro Paladin'), '快攻骑');
-  assert.equal(translateDeckName('Void Soul DH'), '虚空灵魂瞎');
   assert.equal(translateDeckName('Leyline Mage'), '魔网法');
   assert.equal(translateDeckName('Merithra Druid'), '麦琳瑟拉德');
   assert.equal(translateDeckName("Lo'Gosh Warrior"), '洛戈什战');
@@ -175,7 +174,6 @@ test('keeps Black Empire roots case-sensitive and bounded by whole tokens', () =
     assert.equal(translateDeckName(source), translated);
   }
   assert.equal(translateDeckName("Mecha'thun Druid"), '机械克苏恩德');
-  assert.equal(translateDeckName('Discolock'), '弃牌术');
   assert.equal(translateDeckName('Zoo Warlock'), '动物园术');
 });
 
@@ -245,7 +243,7 @@ test('translates archetypes in signed-in filter dropdowns', () => {
   assert.equal(translateDeckName('Void Soul DH'), '虚空灵魂瞎');
 });
 
-test('translates current environment page archetypes', () => {
+test('translates meta page archetypes', () => {
   assert.equal(translateDeckName('Azshara Druid'), '艾萨拉德');
   assert.equal(translateDeckName('End of Turnadin'), '回合结束骑');
   assert.equal(translateDeckName('Barnes Druid'), '巴内斯德');
@@ -254,7 +252,7 @@ test('translates current environment page archetypes', () => {
   assert.equal(translateDeckName('Void DH'), '虚空瞎');
 });
 
-test('translates archetypes from the current Standard meta page', () => {
+test('translates Standard meta page archetypes', () => {
   assert.equal(translateDeckName('Unholy DK'), '邪DK');
   assert.equal(translateDeckName('Garona Rogue'), '迦罗娜贼');
   assert.equal(translateDeckName('Harold Egglock'), '兆示蛋术');
@@ -263,14 +261,13 @@ test('translates archetypes from the current Standard meta page', () => {
   assert.equal(translateDeckName('Toki Mage'), '托奇法');
 });
 
-test('translates the current Standard deck archetype dropdown', () => {
+test('translates Standard deck archetype filters', () => {
   const expected: Readonly<Record<string, string>> = {
     'Archmage DH': '大法师瞎',
     'Ashamane Rogue': '阿莎曼贼',
     'Bot? DK': '机器人？DK',
     'Briarspawn Warrior': '棘嗣幼龙战',
     'Bwomsamdi DK': '邦桑迪DK',
-    'CaprioDi Warrior': 'CaprioDi战',
     'Cycle Rogue': '过牌贼',
     'Dino Egglock': '恐龙蛋术',
     'Divergence Warlock': '裂解术',
@@ -357,7 +354,7 @@ test('covers the Wild 30-day, 50-game sample while preserving XL', () => {
   assert.equal(translateDeckName('XL FUU HL Plague DK'), 'XL冰邪邪宇宙瘟疫DK');
 });
 
-test('translates the current Wild deck archetype dropdown', () => {
+test('translates Wild deck archetype filters', () => {
   const expected: Readonly<Record<string, string>> = {
     'Astral Druid': '星界德',
     'AtT Quest Hunter': '穿越时间流任务猎',

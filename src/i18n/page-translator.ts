@@ -1,5 +1,4 @@
 import {
-  translateCardDetailTextByHref,
   translateCardKeywords,
   translateCardLabelByHref,
   translateCardTextByHref,
@@ -226,33 +225,45 @@ export class PageTranslator {
     const label = original.trim();
     if (!label) return;
 
-    // 卡名可能与界面文案重名（如 Brawl）。资源加载前保留原名，避免缓存错误的界面译文。
+    // 卡牌字段可能与界面文案重名。资源就绪前保留原文，避免记录错误的界面译文。
     const field = getCardDetailField(parent);
     const href = parent.matches('.card-name') ? getCardHref(parent) : undefined;
+    const resources = this.#resources;
     let translated: string;
     if (href || field === 'name') {
       translated = translateCardTextByHref(
         original,
         href ?? window.location.pathname,
-        this.#resources.cardNamesByDbfId,
+        resources.cardNamesByDbfId,
       );
-      if (translated === original) return;
+    } else if (field === 'keywords') {
+      translated = translateCardKeywords(
+        original,
+        resources.cardKeywordDictionary,
+      );
+    } else if (field) {
+      translated = translateCardTextByHref(
+        original,
+        window.location.pathname,
+        field === 'text'
+          ? resources.cardTextsByDbfId
+          : resources.cardFlavorsByDbfId,
+      );
     } else {
-      translated = this.#translateLabel(parent, original, label, field);
+      translated = this.#translateDeckText(
+        node,
+        parent,
+        original,
+        this.#translateLabel(parent, original, label),
+      );
     }
 
-    translated = this.#translateDeckText(node, parent, original, translated);
     if (translated === original) return;
     this.#translatedText.set(node, { original, translated });
     node.data = translated;
   }
 
-  #translateLabel(
-    parent: Element,
-    original: string,
-    label: string,
-    field: CardDetailField | undefined,
-  ): string {
+  #translateLabel(parent: Element, original: string, label: string): string {
     if (
       Object.hasOwn(matchFormLabels, label) &&
       parent.closest('form#match-new-form')
@@ -260,8 +271,7 @@ export class PageTranslator {
       return replacePreservingWhitespace(original, matchFormLabels[label]);
     }
 
-    const resources = this.#resources;
-    const translated = translateText(original, resources.dictionary);
+    const translated = translateText(original, this.#resources.dictionary);
     if (translated !== original) return translated;
 
     if (
@@ -274,22 +284,9 @@ export class PageTranslator {
       if (duration !== original) return duration;
     }
     const countryCode = getCountryCodeFromElement(parent);
-    if (countryCode) {
-      const country = translateCountryOption(original, countryCode);
-      if (country !== original) return country;
-    }
-    if (!field) return original;
-    if (field === 'keywords') {
-      return translateCardKeywords(original, resources.cardKeywordDictionary);
-    }
-    return translateCardDetailTextByHref(
-      original,
-      window.location.pathname,
-      field,
-      resources.cardNamesByDbfId,
-      resources.cardTextsByDbfId,
-      resources.cardFlavorsByDbfId,
-    );
+    return countryCode
+      ? translateCountryOption(original, countryCode)
+      : original;
   }
 
   #translateDeckText(

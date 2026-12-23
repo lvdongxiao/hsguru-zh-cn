@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { parseHTML } from 'linkedom';
 import {
   getChineseCardRenderUrl,
   localizeCardImages,
   restoreCardImages,
 } from '../src/card-images';
+import { installTestGlobals } from './helpers/card-localization';
 
 test('builds a Chinese HearthstoneJSON card render URL', () => {
   assert.equal(
@@ -13,96 +15,39 @@ test('builds a Chinese HearthstoneJSON card render URL', () => {
   );
 });
 
-test('localizes sibling hover previews and restores their original backgrounds', (t) => {
-  class FakeElement {
-    attributes = new Map<string, string>();
-    style = { backgroundImage: '' };
-    parentElement: FakeElement | null = null;
-    children: FakeElement[] = [];
-    constructor(readonly kind: 'compact' | 'legacy' | 'link' | 'container') {}
-    matches(selector: string): boolean {
-      return (
-        (this.kind === 'compact' &&
-          selector.includes('[id^="compact-card-preview-"]')) ||
-        (this.kind === 'legacy' && selector.includes('.decklist-card-image'))
-      );
-    }
-    getAttribute(name: string): string | null {
-      return this.attributes.get(name) ?? null;
-    }
-    setAttribute(name: string, value: string): void {
-      this.attributes.set(name, value);
-    }
-    removeAttribute(name: string): void {
-      this.attributes.delete(name);
-    }
-    querySelector(selector: string): FakeElement | null {
-      assert.equal(selector, ':scope > a[href*="/card/"]');
-      return this.children.find((child) => child.kind === 'link') ?? null;
-    }
-    querySelectorAll(selector: string): FakeElement[] {
-      if (selector.includes(' img')) return [];
-      return this.children.flatMap((child) => [
-        ...(child.matches(selector) ? [child] : []),
-        ...child.querySelectorAll(selector),
-      ]);
-    }
-    closest(): FakeElement | null {
-      return this.parentElement?.kind === 'link' ? this.parentElement : null;
-    }
-    append(child: FakeElement): void {
-      child.parentElement = this;
-      this.children.push(child);
-    }
-  }
-  for (const [key, value] of Object.entries({
-    Element: FakeElement,
-    HTMLElement: FakeElement,
-    HTMLImageElement: class {},
-  })) {
-    const original = Object.getOwnPropertyDescriptor(globalThis, key);
-    Object.defineProperty(globalThis, key, { configurable: true, value });
-    t.after(() => {
-      if (original) Object.defineProperty(globalThis, key, original);
-      else Reflect.deleteProperty(globalThis, key);
-    });
-  }
-  const root = new FakeElement('container');
-  const link = new FakeElement('link');
-  link.setAttribute('href', '/card/127099');
-  root.append(link);
-  const compact = new FakeElement('compact');
+test('localizes nested and sibling hover previews and restores their original backgrounds', (t) => {
+  const dom = parseHTML(`<html><body><main>
+    <a href="/card/127099"><div class="decklist-card-image"></div></a>
+    <div id="compact-card-preview-1"></div>
+  </main></body></html>`);
+  const { document, Element, HTMLElement, HTMLImageElement, Document } = dom;
+  installTestGlobals(t, { Element, HTMLElement, HTMLImageElement, Document });
+  const root = document.querySelector('main')!;
+  const compact = root.querySelector<HTMLElement>('#compact-card-preview-1')!;
+  const nested = root.querySelector<HTMLElement>('.decklist-card-image')!;
   compact.style.backgroundImage = 'url("english-card.png")';
-  root.append(compact);
-  const legacy = new FakeElement('legacy');
-  legacy.style.backgroundImage = 'url("legacy-card.png")';
-  link.append(legacy);
+  nested.style.backgroundImage = 'url("nested-card.png")';
+  const original = root.innerHTML;
   const resources = { '127099': 'CAP_107' };
-  const asNode = (element: FakeElement) => element as unknown as Node;
   const expected = `url("${getChineseCardRenderUrl('CAP_107')}")`;
 
-  localizeCardImages(asNode(root), resources);
+  localizeCardImages(root, resources);
   assert.equal(compact.style.backgroundImage, expected);
-  assert.equal(legacy.style.backgroundImage, expected);
-  localizeCardImages(asNode(compact), resources);
-  restoreCardImages(asNode(root));
-  assert.equal(compact.style.backgroundImage, 'url("english-card.png")');
-  assert.equal(legacy.style.backgroundImage, 'url("legacy-card.png")');
-  assert.equal(compact.attributes.size, 0);
+  assert.equal(nested.style.backgroundImage, expected);
+  localizeCardImages(compact, resources);
+  restoreCardImages(root);
+  assert.equal(root.innerHTML, original);
 
-  // A newly inserted preview is also processed when it is the mutation root.
-  const added = new FakeElement('compact');
+  const added = document.createElement('div');
+  added.id = 'compact-card-preview-2';
   added.style.backgroundImage = 'url("new-card.png")';
+  localizeCardImages(added, resources);
+  assert.equal(added.style.backgroundImage, 'url("new-card.png")');
   root.append(added);
-  localizeCardImages(asNode(added), resources);
+  localizeCardImages(added, {});
+  assert.equal(added.style.backgroundImage, 'url("new-card.png")');
+  localizeCardImages(added, resources);
   assert.equal(added.style.backgroundImage, expected);
-  restoreCardImages(asNode(added));
+  restoreCardImages(added);
   assert.equal(added.style.backgroundImage, 'url("new-card.png")');
-
-  localizeCardImages(asNode(added), {});
-  assert.equal(added.style.backgroundImage, 'url("new-card.png")');
-  const unrelated = new FakeElement('compact');
-  unrelated.style.backgroundImage = 'url("unrelated.png")';
-  localizeCardImages(asNode(unrelated), resources);
-  assert.equal(unrelated.style.backgroundImage, 'url("unrelated.png")');
 });
