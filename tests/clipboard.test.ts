@@ -22,7 +22,13 @@ const hsguruCopiedDeck = [
   '### You can view this deck at https://www.hsguru.com/deck/41132478',
 ].join('\n');
 
-test('translates only the deck-name line in copied Hearthstone text', () => {
+const translatedDeck = [
+  '### 随从萨',
+  hsguruCopiedDeck.split('\n')[1],
+  '### 查看套牌： https://www.hsguru.com/deck/41132478',
+].join('\n');
+
+test('preserves card lists and codes in copied Hearthstone text', () => {
   const translated = translateCopiedDeckText(wildDeck);
   assert.equal(translated.split('\n')[0], '### XL血DK');
   assert.equal(
@@ -38,19 +44,39 @@ test('leaves unrelated copied text unchanged', () => {
   }
 });
 
-test('translates the compact text copied by the HSGuru deck button', () => {
-  const translated = translateCopiedDeckText(hsguruCopiedDeck);
-  assert.equal(translated.split('\n')[0], '### 随从萨');
-  assert.equal(
-    translated.split('\n').slice(1).join('\n'),
-    hsguruCopiedDeck.split('\n').slice(1).join('\n'),
-  );
+test('translates the HSGuru footer and preserves the URL and trailing blank lines', () => {
+  assert.equal(translateCopiedDeckText(hsguruCopiedDeck), translatedDeck);
+  for (const eol of ['\n', '\r\n']) {
+    const source =
+      hsguruCopiedDeck.replace('Zee Shaman', '随从萨').replaceAll('\n', eol) +
+      eol +
+      eol;
+    const expected = translatedDeck.replaceAll('\n', eol) + eol + eol;
+    assert.equal(translateCopiedDeckText(source), expected);
+    assert.equal(translateCopiedDeckText(expected), expected);
+  }
+});
+
+test('does not translate lookalike links, non-final comments or text without a deck code', () => {
+  const deck = hsguruCopiedDeck.replace('Zee Shaman', '随从萨');
+  for (const source of [
+    deck.replace('www.hsguru.com', 'www.hsguru.com.example'),
+    deck.replace('/deck/41132478', '/player/41132478'),
+    deck.replace('### You can', '# You can'),
+    deck + '\n# Notes',
+    deck.split('\n')[2],
+  ]) {
+    assert.equal(translateCopiedDeckText(source), source);
+  }
 });
 
 test('drops rune prefixes only from the copied title and preserves the full deck payload', () => {
   for (const name of ['BUU Egg DK', 'BBF Egg DK', 'BFU Egg DK', 'FFF Egg DK']) {
     const source = hsguruCopiedDeck.replace('Zee Shaman', name);
-    assert.equal(translateCopiedDeckText(source), source.replace(name, '蛋DK'));
+    assert.equal(
+      translateCopiedDeckText(source),
+      translatedDeck.replace('随从萨', '蛋DK'),
+    );
     const withCrLf = `\uFEFF  ### ${name}  \r\n# Class: Death Knight\r\n# 2x (1) BUU Example\r\n${hsguruCopiedDeck.split('\n')[1]}\r\n`;
     assert.equal(
       translateCopiedDeckText(withCrLf),
@@ -75,7 +101,7 @@ test('copies translated titles and omits runes from original and decorated names
   ]) {
     assert.equal(
       createHsguruDeckCopyText(name, code, url),
-      `### ${title}\n${code}\n### You can view this deck at ${url}`,
+      `### ${title}\n${code}\n### 查看套牌： ${url}`,
     );
   }
 });
@@ -88,8 +114,10 @@ test('translates deckviewer ClipboardJS text for a dynamically added deck', () =
   ].join('\n');
 
   assert.equal(
-    translateCopiedDeckText(deckviewerText).split('\n')[0],
-    '### 复制机械骑',
+    translateCopiedDeckText(deckviewerText),
+    deckviewerText
+      .replace('Clone Mech Paladin', '复制机械骑')
+      .replace('You can view this deck at', '查看套牌：'),
   );
 });
 
@@ -116,7 +144,7 @@ test('wraps clipboard writes and respects the translation toggle', async () => {
   assert.deepEqual(writes, [
     wildDeck.replace('XL Blood DK', 'XL血DK'),
     wildDeck,
-    runeDeck.replace('BUU Egg DK', '蛋DK'),
+    translatedDeck.replace('随从萨', '蛋DK'),
     runeDeck,
   ]);
 });

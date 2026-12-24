@@ -92,6 +92,77 @@ test('keeps match labels local and translates the changing summary without alter
   assert.equal(summary.firstElementChild!.textContent, 'Decks');
 });
 
+test('updates the match format tooltip and popover without changing guide links', (t) => {
+  const { document, translator } = setupDOM(
+    t,
+    `<main><form id="match-new-form">
+      <button type="button" popovertarget="match-settings-format-help" aria-label="Explain Conquest"
+        title="Conquest: winning with a deck retires it; losing lets you switch or replay. Win with every unbanned deck.">?</button>
+      <div id="match-settings-format-help" popover="auto" role="note">
+        <span>Conquest</span>
+        <ul><li>Goal: win one game with each of your unbanned decks.</li>
+          <li>After winning: that deck is retired for the rest of the match.</li>
+          <li>After losing: keep queuing it or switch to another unbanned deck.</li></ul>
+        <a href="/esports/guide#conquest">Full explanation in Esports Guide →</a>
+      </div>
+    </form></main>`,
+    '/matches/new',
+  );
+  const form = document.querySelector('form')!;
+  const button = form.querySelector('button')!;
+  const note = form.querySelector('[role="note"]')!;
+  const rules = () =>
+    [...note.querySelectorAll('li')].map((li) => li.textContent);
+  const original = form.innerHTML;
+  translator.translate(form);
+  assert.equal(
+    button.title,
+    '征服赛制：获胜后必须更换套牌，落败后可自行决定是否更换。每套未被禁用的套牌各赢一局即可获胜。',
+  );
+  assert.equal(button.getAttribute('aria-label'), 'Explain Conquest');
+  assert.equal(button.getAttribute('popovertarget'), note.id);
+  assert.deepEqual(rules(), [
+    '目标：用每套未被禁用的套牌各赢一局。',
+    '获胜后：本场对战不能再使用这套牌。',
+    '落败后：可以继续使用这套牌，也可以换用其他未被禁用的套牌。',
+  ]);
+  assert.equal(
+    note.querySelector('a')!.getAttribute('href'),
+    '/esports/guide#conquest',
+  );
+  translator.restore(form);
+  assert.equal(form.innerHTML, original);
+  translator.translate(form);
+
+  const lhs =
+    'Last Hero Standing (King of the Hill): winning decks must stay queued; losing decks are eliminated. Knock out every unbanned deck.';
+  button.title = lhs;
+  note.innerHTML = `<span>Last Hero Standing (LHS)</span>
+    <ul><li>Goal: eliminate all of your opponent's unbanned decks.</li>
+      <li>After winning: you must keep playing the same deck.</li>
+      <li>After losing: that deck is out — pick another unbanned deck.</li></ul>
+    <a href="/esports/guide#lhs">Full explanation in Esports Guide →</a>`;
+  const refreshed = note.innerHTML;
+  translator.translate(form);
+  assert.equal(
+    button.title,
+    'KOF 赛制：获胜后继续使用同一套牌，落败后该套牌被淘汰。淘汰对手所有未被禁用的套牌即可获胜。',
+  );
+  assert.equal(note.querySelector('span')!.textContent, 'KOF 赛制（擂台制）');
+  assert.deepEqual(rules(), [
+    '目标：淘汰对手所有未被禁用的套牌。',
+    '获胜后：必须继续使用同一套牌。',
+    '落败后：这套牌被淘汰，须换用其他未被禁用的套牌。',
+  ]);
+  assert.equal(
+    note.querySelector('a')!.getAttribute('href'),
+    '/esports/guide#lhs',
+  );
+  translator.restore(form);
+  assert.equal(button.title, lhs);
+  assert.equal(note.innerHTML, refreshed);
+});
+
 test('keeps player and streamer names distinct from identical UI labels', (t) => {
   const { document, translator } = setupDOM(
     t,
@@ -293,6 +364,41 @@ test('translates the new deck sheet dialog while preserving custom names and for
   );
   translator.restore(root);
   assert.equal(modal.innerHTML, original);
+});
+
+test('translates only the Edit prefix in a deck sheet dialog title', (t) => {
+  const { document, translator } = setupDOM(
+    t,
+    `<main><div class="modal"><p class="modal-card-title">Edit First Sheet</p></div></main>`,
+    '/deck-sheets',
+  );
+  const root = document.querySelector('main')!;
+  translator.translate(root);
+  assert.equal(root.textContent, 'Edit First Sheet');
+
+  const modal = document.createElement('div');
+  modal.className = 'modal is-active';
+  modal.innerHTML = `<header class="modal-card-head"><p class="modal-card-title">Edit First Sheet</p></header>
+    <form id="sheet_form_edit_deck_sheet_inner_42" phx-submit="submit">
+      <input name="deck_sheet[name]" value="First Sheet">
+    </form>`;
+  root.append(modal);
+  const original = modal.innerHTML;
+  const title = modal.querySelector('p')!;
+  translator.translate(modal);
+  assert.equal(title.textContent, '编辑 First Sheet');
+  assert.equal(modal.querySelector('input')!.value, 'First Sheet');
+  translator.restore(modal);
+  assert.equal(modal.innerHTML, original);
+
+  title.textContent = '  Edit Save  ';
+  translator.translate(title);
+  assert.equal(title.textContent, '  编辑 Save  ');
+  title.textContent = 'Edit Dragon Warrior';
+  translator.translate(title);
+  assert.equal(title.textContent, '编辑 Dragon Warrior');
+  translator.restore(title);
+  assert.equal(title.textContent, 'Edit Dragon Warrior');
 });
 
 test('restores settings after notification and moderation updates without changing controls or sheet names', (t) => {
@@ -1160,7 +1266,7 @@ test('uses the title in the clicked grid entry and skips ambiguous copy targets'
     );
   assert.equal(click(), false);
   assert.deepEqual(writes, [
-    `### XL蛋DK\n${code}\n### You can view this deck at https://www.hsguru.com/deck/2`,
+    `### XL蛋DK\n${code}\n### 查看套牌： https://www.hsguru.com/deck/2`,
   ]);
   clear();
   const container = button.closest('.decklist-info')!;
@@ -1197,7 +1303,7 @@ test('the real copy button copies a rune-free decorated title and honors the tog
   translator.translate(document);
   button.dispatchEvent(new Event('click', { bubbles: true, cancelable: true }));
   assert.deepEqual(writes, [
-    `### 蛋DK\n${code}\n### You can view this deck at https://www.hsguru.com/deck/123`,
+    `### 蛋DK\n${code}\n### 查看套牌： https://www.hsguru.com/deck/123`,
   ]);
   enabled = false;
   translator.restore(document);

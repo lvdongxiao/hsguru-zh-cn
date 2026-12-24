@@ -12,6 +12,7 @@ import {
   matchFormLabels,
 } from './dictionary.ts';
 import {
+  translateDeckSheetEditTitle,
   translateDurationValue,
   translateFavoriteSearchDetail,
   translateTwitchChannelLabel,
@@ -351,6 +352,14 @@ export class PageTranslator {
   }
 
   #translateLabel(parent: Element, original: string, label: string): string {
+    if (
+      parent.matches('.modal-card-title') &&
+      parent
+        .closest('.modal')
+        ?.querySelector('form[id^="sheet_form_edit_deck_sheet_inner_"]')
+    ) {
+      return translateDeckSheetEditTitle(original);
+    }
     if (
       Object.hasOwn(deckSheetRoles, label) &&
       parent.matches(

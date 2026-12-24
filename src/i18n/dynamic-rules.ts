@@ -17,6 +17,11 @@ const monthNames = [
   'Dec',
 ];
 
+/** 套牌表名称由用户填写，即使与词条同名也保留原文。 */
+export function translateDeckSheetEditTitle(source: string): string {
+  return source.replace(/^(\s*)Edit(?=\s+\S)/, '$1编辑');
+}
+
 /** 仅在对局页收藏搜索结果中解释匹配来源和对局数。 */
 export function translateFavoriteSearchDetail(source: string): string {
   return source

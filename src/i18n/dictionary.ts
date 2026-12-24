@@ -249,6 +249,9 @@ export const dictionary: Readonly<Record<string, string>> = {
   'New match': '新建对战',
   'New Match': '新建对战',
   'Your matches': '我的对战',
+  'Format Guide': '赛制说明（英文）',
+  'Conquest vs LHS guide': '征服与 KOF 赛制对比（英文）',
+  'Full explanation in Esports Guide →': '查看完整赛制说明（英文）→',
   'No matches yet. Create one and challenge a friend!':
     '暂无对战。新建一场对战，邀请好友来挑战吧！',
   'Best of': '最多局数',
@@ -258,6 +261,22 @@ export const dictionary: Readonly<Record<string, string>> = {
   Conquest: '征服赛制',
   'Last Hero Standing (King of the Hill)': 'KOF 赛制（擂台制）',
   'Last Hero Standing': 'KOF 赛制',
+  'Conquest: winning with a deck retires it; losing lets you switch or replay. Win with every unbanned deck.':
+    '征服赛制：获胜后必须更换套牌，落败后可自行决定是否更换。每套未被禁用的套牌各赢一局即可获胜。',
+  'Last Hero Standing (King of the Hill): winning decks must stay queued; losing decks are eliminated. Knock out every unbanned deck.':
+    'KOF 赛制：获胜后继续使用同一套牌，落败后该套牌被淘汰。淘汰对手所有未被禁用的套牌即可获胜。',
+  'Goal: win one game with each of your unbanned decks.':
+    '目标：用每套未被禁用的套牌各赢一局。',
+  'After winning: that deck is retired for the rest of the match.':
+    '获胜后：本场对战不能再使用这套牌。',
+  'After losing: keep queuing it or switch to another unbanned deck.':
+    '落败后：可以继续使用这套牌，也可以换用其他未被禁用的套牌。',
+  "Goal: eliminate all of your opponent's unbanned decks.":
+    '目标：淘汰对手所有未被禁用的套牌。',
+  'After winning: you must keep playing the same deck.':
+    '获胜后：必须继续使用同一套牌。',
+  'After losing: that deck is out — pick another unbanned deck.':
+    '落败后：这套牌被淘汰，须换用其他未被禁用的套牌。',
   'Enforce card pool': '限制可用卡池',
   'Unique classes': '套牌职业不得重复',
   'Join link': '邀请链接',
@@ -296,6 +315,7 @@ export const dictionary: Readonly<Record<string, string>> = {
   Group: '群组',
   Actions: '操作',
   'Create Group': '创建群组',
+  'Discord link (optional)': 'Discord 链接（可选）',
 
   // 登录后的个人数据页
   'Player: Deck Archetype': '玩家：套牌类型',
@@ -749,6 +769,7 @@ export const classIconNames: Readonly<Record<string, string>> = {
 
 /** 新建对战的字段及摘要，避免改变版本筛选中的 Bans 和导航中的 Decks。 */
 export const matchFormLabels: Readonly<Record<string, string>> = {
+  'Last Hero Standing (LHS)': 'KOF 赛制（擂台制）',
   Bans: '禁用套牌数',
   Decks: '套牌数',
   Enforced: '已限制',

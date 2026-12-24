@@ -7,16 +7,20 @@ interface ClipboardWriter {
 type ClipboardSetter = (text: string) => void;
 
 const deckCodePattern = /^[A-Za-z0-9+/]{40,}={0,2}$/gm;
+const deckFooterPattern =
+  /(\n[ \t]*###[ \t]+)You can view this deck at(?=[ \t]+https:\/\/(?:www\.)?hsguru\.com\/(?:deck\/\d+|deckviewer)(?:[?#]\S*)?\s*$)/;
+const deckLinkLabel = '查看套牌：';
 
-/** 只翻译炉石套牌文本中以 ### 开头的套牌名。 */
+/** 翻译套牌名和末尾的 HSGuru 链接说明，保留代码、网址和原有换行。 */
 export function translateCopiedDeckText(source: string): string {
   if (source.match(deckCodePattern)?.length !== 1) return source;
 
-  return source.replace(
+  const translated = source.replace(
     /^(\uFEFF?[ \t]*###[ \t]+)(.*?)([ \t]*)(\r?)$/m,
     (_line, prefix: string, deckName: string, trailing: string, cr: string) =>
       `${prefix}${translateDeckNameWithoutRunes(deckName)}${trailing}${cr}`,
   );
+  return translated.replace(deckFooterPattern, '$1' + deckLinkLabel);
 }
 
 export function createHsguruDeckCopyText(
@@ -27,7 +31,7 @@ export function createHsguruDeckCopyText(
   return [
     `### ${translateDeckNameWithoutRunes(deckName)}`,
     deckCode,
-    `### You can view this deck at ${deckUrl}`,
+    `### ${deckLinkLabel} ${deckUrl}`,
   ].join('\n');
 }
 

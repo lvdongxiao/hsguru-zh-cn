@@ -263,6 +263,9 @@ test('translates the matches list, formats and invitation options as complete la
     'New match': '新建对战',
     'New Match': '新建对战',
     'Your matches': '我的对战',
+    'Format Guide': '赛制说明（英文）',
+    'Conquest vs LHS guide': '征服与 KOF 赛制对比（英文）',
+    'Full explanation in Esports Guide →': '查看完整赛制说明（英文）→',
     'No matches yet. Create one and challenge a friend!':
       '暂无对战。新建一场对战，邀请好友来挑战吧！',
     'Best of': '最多局数',
@@ -290,6 +293,9 @@ test('translates the matches list, formats and invitation options as complete la
   }
   for (const source of [
     'Your matches today',
+    'Format Guidebook',
+    'Explain Conquest',
+    'Esports Guide',
     'New matchups',
     'Conquest#1234',
     'Name#1234',
@@ -397,6 +403,7 @@ test('translates signed-in user pages', () => {
     'Loading replays...': '正在加载对局回放…',
     'Search opponent': '搜索对手',
     'Create Group': '创建群组',
+    'Discord link (optional)': 'Discord 链接（可选）',
     View: '查看',
     'No Collection': '暂无收藏数据',
     'You dont have a current collection': '你当前没有收藏数据',
