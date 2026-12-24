@@ -143,6 +143,66 @@ test('protects avatar names and accessible player labels without hiding class la
   assert.equal(document.body.innerHTML, original);
 });
 
+test('distinguishes the account menu entry from player names linking to profiles', (t) => {
+  const { document, translator } = setupDOM(
+    t,
+    `<nav><a class="navbar-item" href="/player-profile/Live%231234"> Player Profile </a>
+    <a class="navbar-item" href="/player-profile/Live%231234">Live</a></nav>
+    <main><a href="/player-profile/Live%231234">Player Profile</a></main>`,
+    '/',
+  );
+  const original = document.body.innerHTML;
+  translator.translate(document);
+  const [menu, nickname, player] = document.querySelectorAll('a');
+  assert.equal(menu.textContent, ' 玩家资料 ');
+  assert.equal(menu.getAttribute('href'), '/player-profile/Live%231234');
+  assert.equal(nickname.textContent, 'Live');
+  assert.equal(player.textContent, 'Player Profile');
+  translator.restore(document);
+  assert.equal(document.body.innerHTML, original);
+});
+
+test('translates player profile dropdown links and refreshed options without changing names or URLs', (t) => {
+  const path = '/player-profile/Wild%231234';
+  const { document, translator } = setupDOM(
+    t,
+    `<main><h1><span>Wild</span>#1234</h1>
+    <div x-data><a class="button" href="#">Page Size</a>
+      <a href="${path}?limit=5000"><div>Show 5000</div></a></div>
+    <div x-data><a class="button" href="#">Leaderboard</a>
+      <a href="${path}?ldb_leaderboard_id=STD"><div>Standard</div></a></div>
+    <div x-data><a class="button" href="#">Leaderboard Region</a>
+      <a href="${path}?ldb_region=CN"><div>China</div></a></div>
+    <a href="${path}?ldb_region=CN"><span>Wild</span></a></main>`,
+    path,
+  );
+  const root = document.querySelector('main')!;
+  const original = root.innerHTML;
+  const options = root.querySelectorAll('a[href^="/player-profile/"]');
+  const hrefs = () => [...options].map((a) => a.getAttribute('href'));
+  const urls = hrefs();
+  translator.translate(root);
+  assert.equal(root.querySelector('h1')!.textContent, 'Wild#1234');
+  assert.deepEqual(
+    [...options].map((a) => a.textContent),
+    ['显示 5000 条', '标准模式', '中国', 'Wild'],
+  );
+  assert.deepEqual(hrefs(), urls);
+  translator.restore(root);
+  assert.equal(root.innerHTML, original);
+
+  translator.translate(root);
+  const mode = options[1];
+  const href = `${path}?ldb_leaderboard_id=WLD&ldb_region=CN`;
+  mode.setAttribute('href', href);
+  mode.innerHTML = '<div>Wild</div>';
+  translator.translate(mode);
+  assert.equal(mode.textContent, '狂野模式');
+  assert.equal(mode.getAttribute('href'), href);
+  translator.restore(root);
+  assert.equal(mode.textContent, 'Wild');
+});
+
 test('translates league filters without changing the BattleTag or option value', (t) => {
   const { document, translator } = setupDOM(
     t,
@@ -155,6 +215,84 @@ test('translates league filters without changing the BattleTag or option value',
   assert.equal(document.querySelector('input')!.value, 'Leagues');
   translator.restore(document);
   assert.equal(document.querySelector('label')!.textContent, 'Leagues');
+});
+
+test('translates the new deck sheet dialog while preserving custom names and form values', (t) => {
+  const { document, translator } = setupDOM(
+    t,
+    '<main><table><tr><td><a href="/deck-sheets/42">Source</a></td><td>Nothing</td></tr></table></main>',
+    '/deck-sheets',
+  );
+  const root = document.querySelector('main')!;
+  translator.translate(root);
+  const roles = ['Admin', 'Contributor', 'Submitter', 'Viewer', 'Nothing'];
+  const roleOptions = roles
+    .map((role) => `<option value="${role.toLowerCase()}">${role}</option>`)
+    .join('');
+  const modal = document.createElement('div');
+  modal.innerHTML = `<p>New Deck Sheet</p>
+    <form id="sheet_form_new_deck_sheet_inner" phx-submit="submit">
+      <label>Name</label><input name="deck_sheet[name]" value="Save">
+      <label>Public Role</label><select name="deck_sheet[public_role]">${roleOptions}</select>
+      <label>Group</label><select name="deck_sheet[group_id]"><option value="">None</option><option value="42">Admin</option></select>
+      <label>Group Role</label><select name="deck_sheet[group_role]">${roleOptions}</select>
+      <label>Default Sort</label><select name="deck_sheet[default_sort]">
+        <option value="asc_inserted_at">Oldest</option><option value="desc_inserted_at">Latest</option>
+        <option value="asc_deck_class">Deck Class ↓</option><option value="desc_deck_class">Deck Class ↑</option>
+        <option value="asc_comment" selected>Comment ↓</option><option value="desc_comment">Comment ↑</option>
+        <option value="asc_source">Source ↓</option><option value="desc_source">Source ↑</option>
+      </select>
+    </form><button>Save</button><button>Cancel</button>`;
+  root.append(modal);
+  const original = modal.innerHTML;
+  const values = () =>
+    [...modal.querySelectorAll('option')].map((o) => [o.value, o.selected]);
+  const before = values();
+  translator.translate(modal);
+  assert.equal(root.querySelector('a')!.textContent, 'Source');
+  assert.equal(root.querySelector('td:last-child')!.textContent, 'Nothing');
+  assert.deepEqual(
+    [...modal.querySelectorAll('p, label, button')].map((e) => e.textContent),
+    [
+      '新建套牌表',
+      '名称',
+      '公开权限',
+      '群组',
+      '群组权限',
+      '默认排序',
+      '保存',
+      '取消',
+    ],
+  );
+  const translatedRoles = ['管理员', '贡献者', '提交者', '查看者', '无权限'];
+  assert.deepEqual(
+    [...modal.querySelectorAll('select')].map((select) =>
+      [...select.options].map((o) => o.textContent),
+    ),
+    [
+      translatedRoles,
+      ['无', 'Admin'],
+      translatedRoles,
+      [
+        '最早',
+        '最新',
+        '套牌职业 ↓',
+        '套牌职业 ↑',
+        '备注 ↓',
+        '备注 ↑',
+        '来源 ↓',
+        '来源 ↑',
+      ],
+    ],
+  );
+  assert.deepEqual(values(), before);
+  assert.equal(modal.querySelector('input')!.value, 'Save');
+  assert.equal(
+    modal.querySelector('form')!.getAttribute('phx-submit'),
+    'submit',
+  );
+  translator.restore(root);
+  assert.equal(modal.innerHTML, original);
 });
 
 test('restores settings after notification and moderation updates without changing controls or sheet names', (t) => {
@@ -511,6 +649,43 @@ test('preserves whitespace in deck names and native rune options', (t) => {
   assert.equal(document.querySelector('option')!.textContent, ' 血邪邪蛋DK ');
   translator.restore(document);
   assert.equal(document.body.innerHTML, original);
+});
+
+test('translates the homepage Omni Bar help without changing the search label or input', (t) => {
+  const { document, translator } = setupDOM(
+    t,
+    `<main><form id="omni_bar_form" phx-change="change">
+    <input name="search" aria-label="Search HSGuru" value="Deckcode">
+    </form></main>`,
+    '/',
+  );
+  const root = document.querySelector('main')!;
+  translator.translate(root);
+  const input = root.querySelector('input')!;
+  assert.equal(input.getAttribute('aria-label'), 'Search HSGuru');
+  assert.equal(input.value, 'Deckcode');
+
+  const modal = document.createElement('div');
+  modal.innerHTML = `<p>Omni Bar</p>
+    <div>Type or paste something to get relevant links. Currently supported:</div>
+    <ul><li>Battlefy link</li><li>Deckcode</li><li>Battletags</li></ul>
+    <div>More is planned! If you have an idea join my discord to share it after checking the pinned post</div>`;
+  root.append(modal);
+  const original = modal.innerHTML;
+  translator.translate(modal);
+  assert.deepEqual(
+    [...modal.querySelectorAll('p, div, li')].map((el) => el.textContent),
+    [
+      '万能搜索框',
+      '输入或粘贴内容，即可获取相关链接。目前支持：',
+      'Battlefy 链接',
+      '套牌代码',
+      '战网昵称',
+      '更多功能正在计划中！如果你有好的想法，欢迎加入我的 Discord，查看置顶消息后分享你的建议。',
+    ],
+  );
+  translator.restore(root);
+  assert.equal(modal.innerHTML, original);
 });
 
 test('translates and restores homepage badges, tooltips and dynamically added streamers', (t) => {

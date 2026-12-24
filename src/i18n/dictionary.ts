@@ -24,6 +24,7 @@ export const dictionary: Readonly<Record<string, string>> = {
   Search: '搜索',
   Submit: '提交',
   Apply: '应用',
+  Save: '保存',
   New: '新建',
   Delete: '删除',
   View: '查看',
@@ -112,6 +113,14 @@ export const dictionary: Readonly<Record<string, string>> = {
   'Twitch Channel D0nkeyHS': 'D0nkeyHS 的 Twitch 频道',
   'No ads & more': '无广告及更多权益',
   'Type or paste': '输入或粘贴',
+  'Omni Bar': '万能搜索框',
+  'Type or paste something to get relevant links. Currently supported:':
+    '输入或粘贴内容，即可获取相关链接。目前支持：',
+  'Battlefy link': 'Battlefy 链接',
+  Deckcode: '套牌代码',
+  Battletags: '战网昵称',
+  'More is planned! If you have an idea join my discord to share it after checking the pinned post':
+    '更多功能正在计划中！如果你有好的想法，欢迎加入我的 Discord，查看置顶消息后分享你的建议。',
 
   // 卡牌详情页
   Wiki: '维基',
@@ -276,6 +285,13 @@ export const dictionary: Readonly<Record<string, string>> = {
   Score: '积分',
 
   // 登录后的套牌表与群组页
+  'New Deck Sheet': '新建套牌表',
+  'Public Role': '公开权限',
+  'Group Role': '群组权限',
+  'Default Sort': '默认排序',
+  Oldest: '最早',
+  Comment: '备注',
+  Source: '来源',
   Owner: '所有者',
   Group: '群组',
   Actions: '操作',
@@ -737,4 +753,13 @@ export const matchFormLabels: Readonly<Record<string, string>> = {
   Decks: '套牌数',
   Enforced: '已限制',
   Unique: '不可重复',
+};
+
+/** 只在套牌表权限选项中将 Nothing 等词解释为访问权限。 */
+export const deckSheetRoles: Readonly<Record<string, string>> = {
+  Admin: '管理员',
+  Contributor: '贡献者',
+  Submitter: '提交者',
+  Viewer: '查看者',
+  Nothing: '无权限',
 };

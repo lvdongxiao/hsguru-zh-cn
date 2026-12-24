@@ -191,6 +191,7 @@ const wordTranslations: Readonly<Record<string, string>> = {
   // HSGuru 常用卡牌或流派简称
   AYAYA: '艾雅',
   Ace: '王牌',
+  CaprioDi: '子李小', // 倒写“小李子”，呼应 DiCaprio → CaprioDi。
   Chef: '主厨',
   Companion: '伙伴',
   Contraband: '私藏',

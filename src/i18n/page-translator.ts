@@ -6,7 +6,11 @@ import {
   translateCardTextByHref,
 } from './card-text.ts';
 import { splitDeckRunePrefix, translateDeckName } from './deck-names.ts';
-import { classIconNames, matchFormLabels } from './dictionary.ts';
+import {
+  classIconNames,
+  deckSheetRoles,
+  matchFormLabels,
+} from './dictionary.ts';
 import {
   translateDurationValue,
   translateFavoriteSearchDetail,
@@ -63,8 +67,20 @@ export interface TranslationResources {
   cardKeywordDictionary: TranslationDictionary;
 }
 
-function isUserName(element: Element): boolean {
-  const href = element.closest('a[href]')?.getAttribute('href');
+function isUserName(element: Element, label?: string): boolean {
+  const link = element.closest('a[href]');
+  const href = link?.getAttribute('href');
+  // 账号菜单和资料页筛选项也指向玩家资料，但链接文字是界面文案。
+  if (label && link && href?.startsWith('/player-profile/')) {
+    if (label === 'Player Profile' && link.matches('nav a.navbar-item'))
+      return false;
+    if (
+      href.startsWith(`${window.location.pathname}?`) &&
+      /[?&](?:limit|ldb_leaderboard_id|ldb_region)=/.test(href) &&
+      link.matches('main div[x-data] a')
+    )
+      return false;
+  }
   if (
     href &&
     /^(?:https:\/\/(?:www\.)?hsguru\.com)?\/(?:player|player-profile)\/[^/?#]+/.test(
@@ -230,7 +246,11 @@ export class PageTranslator {
     if (
       !parent ||
       ignoredElementNames.has(parent.tagName) ||
-      parent.matches('select[name="default_sheet_id"] option') ||
+      parent.matches(
+        'select[name="default_sheet_id"] option, select[name="deck_sheet[group_id]"] option:not([value=""])',
+      ) ||
+      (window.location.pathname === '/deck-sheets' &&
+        parent.closest('table a[href^="/deck-sheets/"]')) ||
       parent.closest(runeIconSelector)
     )
       return;
@@ -246,7 +266,7 @@ export class PageTranslator {
 
     this.#removeRuneIcons(node);
     const label = original.trim();
-    if (!label || isUserName(parent)) return;
+    if (!label || isUserName(parent, label)) return;
 
     // 卡牌字段可能与界面文案重名。资源就绪前保留原文，避免记录错误的界面译文。
     const field = getCardField(parent);
@@ -331,6 +351,14 @@ export class PageTranslator {
   }
 
   #translateLabel(parent: Element, original: string, label: string): string {
+    if (
+      Object.hasOwn(deckSheetRoles, label) &&
+      parent.matches(
+        'select[name="deck_sheet[public_role]"] option, select[name="deck_sheet[group_role]"] option',
+      )
+    ) {
+      return replacePreservingWhitespace(original, deckSheetRoles[label]);
+    }
     if (
       Object.hasOwn(matchFormLabels, label) &&
       parent.closest('form#match-new-form')

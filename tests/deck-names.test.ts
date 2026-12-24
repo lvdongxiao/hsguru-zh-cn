@@ -95,6 +95,7 @@ test('omits only rune prefixes from copied deck names', () => {
 
 test('translates newly added deck and opponent filter archetypes', () => {
   const expected: Readonly<Record<string, string>> = {
+    'CaprioDi Warrior': '子李小战',
     'Dragon Tamer Hunter': '驯龙猎',
     'Drake Warlock': '土石幼龙术',
     'Harold Piglock': '兆示野猪术',
@@ -208,7 +209,8 @@ test('keeps new archetype aliases within exact token boundaries', () => {
   assert.equal(translateDeckName('Piglocks'), 'Piglocks');
   assert.equal(translateDeckName('Logoshua Warrior'), 'Logoshua战');
   assert.equal(translateDeckName('mother Hunter'), 'mother猎');
-  assert.equal(translateDeckName('CaprioDi Warrior'), 'CaprioDi战');
+  assert.equal(translateDeckName('CaprioDis Warrior'), 'CaprioDis战');
+  assert.equal(translateDeckName('Capriodi Warrior'), 'Capriodi战');
 });
 
 test('translates current HSGuru shorthand names', () => {
@@ -244,7 +246,7 @@ test('translates Standard and Wild deck filter aliases as complete tokens', () =
     'XL Illusionist Rogue': 'XL幻术师贼',
     'Owl Druid': '猫头鹰德',
     'Reveler Demon Hunter': '狂欢者瞎',
-    'STD CaprioDi Warrior': '标准CaprioDi战',
+    'STD CaprioDi Warrior': '标准子李小战',
     Handlocks: 'Handlocks',
     'Ursola Paladin': 'Ursola骑',
     'Owlet Druid': 'Owlet德',
