@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         HSGuru 中文助手
 // @namespace    https://github.com/lvdongxiao/hsguru-zh-cn
-// @version      26.3.3
-// @description  为 HSGuru 网站提供简体中文界面
+// @version      26.3.4
+// @description  HSGuru 炉石传说汉化助手，提供简体中文界面、套牌名称翻译、简中卡图及环境数据图表翻译。
 // @author       lvdongxiao
 // @homepageURL  https://github.com/lvdongxiao/hsguru-zh-cn
 // @supportURL   https://github.com/lvdongxiao/hsguru-zh-cn/issues
@@ -27,7 +27,9 @@
 (() => {
   // src/data/card-id.ts
   function getCardDbfIdFromHref(href) {
-    return href.match(/(?:^|\/)card\/(\d+)(?:[/?#]|$)/)?.[1];
+    return href.match(
+      /^(?:https:\/\/(?:www\.)?hsguru\.com\/|\/?)card\/(\d+)(?:[/?#]|$)/
+    )?.[1];
   }
 
   // src/card-images.ts
@@ -36,62 +38,65 @@
   var localizedSourceAttribute = "data-hsguru-zh-localized-card-src";
   var originalBackgroundAttribute = "data-hsguru-zh-original-card-background-image";
   var localizedBackgroundAttribute = "data-hsguru-zh-localized-card-background-image";
-  var hoverPreviewSelector = '.decklist-card-image, [id^="compact-card-preview-"]';
+  var localizedImageSelector = `img[${localizedSourceAttribute}]`;
+  var localizedPreviewSelector = `[${localizedBackgroundAttribute}]`;
+  var compactPreviewSelector = '[id^="compact-card-preview-"]';
+  var imageSelector = `[card_id] img, a[href*="/card/"] img, ${localizedImageSelector}`;
+  var hoverPreviewSelector = `.decklist-card-image, ${compactPreviewSelector}, ${localizedPreviewSelector}`;
   function getChineseCardRenderUrl(renderId) {
     return `${renderBaseUrl}/${encodeURIComponent(renderId)}.png`;
   }
-  function findCardImages(root) {
-    const images = [];
-    if (root instanceof HTMLImageElement && root.closest('[card_id], a[href*="/card/"]')) {
-      images.push(root);
+  function previewCardLink(preview) {
+    if (!preview.matches(compactPreviewSelector)) {
+      return preview.closest('a[href*="/card/"]');
     }
-    if (root instanceof Element || root instanceof Document) {
-      images.push(
-        ...root.querySelectorAll(
-          '[card_id] img, a[href*="/card/"] img'
-        )
-      );
-    }
-    return images;
+    const links = preview.parentElement?.querySelectorAll(
+      ':scope > a[href*="/card/"]'
+    );
+    return links?.length === 1 ? links[0] : null;
   }
-  function findHoverCardPreviews(root) {
-    const previews = [];
-    if (root instanceof HTMLElement && root.matches(hoverPreviewSelector)) {
-      previews.push(root);
-    }
-    if (root instanceof Element || root instanceof Document) {
-      previews.push(...root.querySelectorAll(hoverPreviewSelector));
-    }
-    return previews;
+  function matchingElements(root, selector) {
+    if (!(root instanceof Element || root instanceof Document)) return [];
+    const elements = [...root.querySelectorAll(selector)];
+    if (root instanceof HTMLElement && root.matches(selector))
+      elements.unshift(root);
+    return elements;
   }
   function localizeCardImages(root, renderIdsByDbfId) {
-    for (const image of findCardImages(root)) {
+    for (const image of matchingElements(root, imageSelector)) {
       const cardId = image.closest("[card_id]")?.getAttribute("card_id");
       const cardHref = image.closest('a[href*="/card/"]')?.getAttribute("href");
       const dbfId = cardId ?? (cardHref ? getCardDbfIdFromHref(cardHref) : null);
       const renderId = dbfId ? renderIdsByDbfId[dbfId] : void 0;
-      if (!renderId) continue;
+      if (!renderId) {
+        restoreImage(image);
+        continue;
+      }
       const localizedSource = getChineseCardRenderUrl(renderId);
-      const currentSource = image.getAttribute("src") ?? "";
+      const currentSource = image.getAttribute("src");
       const previousLocalizedSource = image.getAttribute(
         localizedSourceAttribute
       );
       if (currentSource !== localizedSource) {
         if (currentSource !== previousLocalizedSource) {
-          image.setAttribute(originalSourceAttribute, currentSource);
+          if (currentSource === null)
+            image.removeAttribute(originalSourceAttribute);
+          else image.setAttribute(originalSourceAttribute, currentSource);
         }
         image.setAttribute(localizedSourceAttribute, localizedSource);
         image.setAttribute("src", localizedSource);
       }
     }
-    for (const preview of findHoverCardPreviews(root)) {
-      const cardLink = preview.matches('[id^="compact-card-preview-"]') ? preview.parentElement?.querySelector(':scope > a[href*="/card/"]') : preview.closest('a[href*="/card/"]');
-      const cardHref = cardLink?.getAttribute("href");
+    for (const preview of matchingElements(root, hoverPreviewSelector)) {
+      const cardHref = previewCardLink(preview)?.getAttribute("href");
       const dbfId = cardHref ? getCardDbfIdFromHref(cardHref) : void 0;
       const renderId = dbfId ? renderIdsByDbfId[dbfId] : void 0;
-      if (!renderId) continue;
+      if (!renderId) {
+        restorePreview(preview);
+        continue;
+      }
       const localizedBackground = `url("${getChineseCardRenderUrl(renderId)}")`;
-      const currentBackground = preview.style.backgroundImage;
+      const currentBackground = preview.style.backgroundImage ?? "";
       const previousLocalizedBackground = preview.getAttribute(
         localizedBackgroundAttribute
       );
@@ -104,23 +109,31 @@
       }
     }
   }
+  function restoreImage(image) {
+    const localized = image.getAttribute(localizedSourceAttribute);
+    if (localized === null) return;
+    if (image.getAttribute("src") === localized) {
+      const original = image.getAttribute(originalSourceAttribute);
+      if (original === null) image.removeAttribute("src");
+      else image.setAttribute("src", original);
+    }
+    image.removeAttribute(originalSourceAttribute);
+    image.removeAttribute(localizedSourceAttribute);
+  }
+  function restorePreview(preview) {
+    const original = preview.getAttribute(originalBackgroundAttribute);
+    if (original === null) return;
+    if (preview.style.backgroundImage === preview.getAttribute(localizedBackgroundAttribute)) {
+      preview.style.backgroundImage = original;
+    }
+    preview.removeAttribute(originalBackgroundAttribute);
+    preview.removeAttribute(localizedBackgroundAttribute);
+  }
   function restoreCardImages(root) {
-    for (const image of findCardImages(root)) {
-      const originalSource = image.getAttribute(originalSourceAttribute);
-      if (originalSource === null) continue;
-      image.setAttribute("src", originalSource);
-      image.removeAttribute(originalSourceAttribute);
-      image.removeAttribute(localizedSourceAttribute);
-    }
-    for (const preview of findHoverCardPreviews(root)) {
-      const originalBackground = preview.getAttribute(
-        originalBackgroundAttribute
-      );
-      if (originalBackground === null) continue;
-      preview.style.backgroundImage = originalBackground;
-      preview.removeAttribute(originalBackgroundAttribute);
-      preview.removeAttribute(localizedBackgroundAttribute);
-    }
+    for (const image of matchingElements(root, localizedImageSelector))
+      restoreImage(image);
+    for (const preview of matchingElements(root, localizedPreviewSelector))
+      restorePreview(preview);
   }
 
   // src/i18n/lookup.ts
@@ -144,7 +157,7 @@
     ["Dragon Tamer", "驯龙"],
     ["Void Soul", "虚空灵魂"],
     ["Two-Bit", "二费"],
-    ["Tick Tock", "新任务"],
+    ["Tick Tock", "时光任务"],
     ["Huddle Up", "抱团"],
     ["Alternate Reality", "平行现实"],
     ["Jade Lotus", "青玉莲"],
@@ -155,7 +168,7 @@
     ["Small Spell", "小法术"],
     ["Spell Damage", "法强"],
     ["Star Grazer", "吞星兽"],
-    ["6 7", "六七费"]
+    ["6 7", "6/7"]
   ];
   var wordTranslations = {
     // 玩法与机制
@@ -181,7 +194,7 @@
     Miracle: "奇迹",
     Mill: "爆牌",
     Token: "超生",
-    Burn: "打脸",
+    Burn: "直伤",
     Big: "大哥",
     Pain: "自伤",
     Pure: "光铸",
@@ -317,6 +330,8 @@
     // HSGuru 常用卡牌或流派简称
     AYAYA: "艾雅",
     Ace: "王牌",
+    CaprioDi: "子李小",
+    // 倒写“小李子”，呼应 DiCaprio → CaprioDi。
     Chef: "主厨",
     Companion: "伙伴",
     Contraband: "私藏",
@@ -338,7 +353,7 @@
     Lynessa: "莱妮莎",
     Leyline: "魔网",
     Linecracker: "阵线破坏者",
-    Manastorm: "牢斯",
+    Manastorm: "米尔牢斯",
     Mug: "法术",
     Seedlock: "任务术",
     Soothsayer: "预言师",
@@ -398,7 +413,7 @@
     Divergence: "裂解",
     Elise: "伊莉斯",
     Finja: "芬杰",
-    Fyrakk: "火龙",
+    Fyrakk: "菲莱克",
     Herenn: "赫雷恩",
     Krona: "克洛纳",
     Magmaw: "熔喉",
@@ -516,6 +531,9 @@
     "Nov",
     "Dec"
   ];
+  function translateDeckSheetEditTitle(source) {
+    return source.replace(/^(\s*)Edit(?=\s+\S)/, "$1编辑");
+  }
   function translateFavoriteSearchDetail(source) {
     return source.replace(
       /^(\s*)via (.+?)(\s*)$/,
@@ -826,19 +844,22 @@
   }
 
   // src/clipboard.ts
-  var deckMarkerPattern = /^(?:# (?:Class|Format):|[A-Za-z0-9+/]{40,}={0,2})\r?$/m;
+  var deckCodePattern = /^[A-Za-z0-9+/]{40,}={0,2}$/gm;
+  var deckFooterPattern = /(\n[ \t]*###[ \t]+)You can view this deck at(?=[ \t]+https:\/\/(?:www\.)?hsguru\.com\/(?:deck\/\d+|deckviewer)(?:[?#]\S*)?\s*$)/;
+  var deckLinkLabel = "查看套牌：";
   function translateCopiedDeckText(source) {
-    if (!deckMarkerPattern.test(source)) return source;
-    return source.replace(
+    if (source.match(deckCodePattern)?.length !== 1) return source;
+    const translated = source.replace(
       /^(\uFEFF?[ \t]*###[ \t]+)(.*?)([ \t]*)(\r?)$/m,
       (_line, prefix, deckName, trailing, cr) => `${prefix}${translateDeckNameWithoutRunes(deckName)}${trailing}${cr}`
     );
+    return translated.replace(deckFooterPattern, "$1" + deckLinkLabel);
   }
   function createHsguruDeckCopyText(deckName, deckCode, deckUrl) {
     return [
       `### ${translateDeckNameWithoutRunes(deckName)}`,
       deckCode,
-      `### You can view this deck at ${deckUrl}`
+      `### ${deckLinkLabel} ${deckUrl}`
     ].join("\n");
   }
   function extractDeckCode(heading) {
@@ -846,32 +867,16 @@
     const matches = [];
     let node;
     while (node = walker.nextNode()) {
-      matches.push(
-        ...node.textContent?.match(/[A-Za-z0-9+/]{40,}={0,2}/g) ?? []
-      );
+      matches.push(...node.textContent?.trim().match(deckCodePattern) ?? []);
     }
-    return matches.sort((a, b) => b.length - a.length)[0];
+    return matches.length === 1 ? matches[0] : void 0;
   }
   function findDeckHeading(trigger) {
-    let ancestor = trigger.parentElement;
-    while (ancestor && ancestor !== document.body) {
-      const headings = [...ancestor.querySelectorAll("h2")].filter(
-        (heading) => Boolean(extractDeckCode(heading))
-      );
-      if (headings.length === 1) return headings[0];
-      if (headings.length > 1) break;
-      ancestor = ancestor.parentElement;
-    }
-    const triggerRect = trigger.getBoundingClientRect();
-    return [...document.querySelectorAll("main h2")].filter((heading) => Boolean(extractDeckCode(heading))).sort((a, b) => {
-      const distanceA = Math.abs(
-        a.getBoundingClientRect().top - triggerRect.top
-      );
-      const distanceB = Math.abs(
-        b.getBoundingClientRect().top - triggerRect.top
-      );
-      return distanceA - distanceB;
-    })[0];
+    const heading = trigger.closest("h2");
+    if (heading) return heading;
+    const container = trigger.closest(".decklist-info, tr");
+    const headings = container ? container.querySelectorAll("h2") : trigger.parentElement?.querySelectorAll(":scope > h2");
+    return headings?.length === 1 ? headings[0] : void 0;
   }
   function getDeckUrl(heading) {
     const currentUrl = new URL(window.location.href);
@@ -880,26 +885,24 @@
     if (!/^\/deck\/\d+/.test(candidate.pathname)) return void 0;
     return `${candidate.origin}${candidate.pathname}`;
   }
-  function showCopiedFeedback(button) {
-    document.querySelector("[data-hsguru-zh-copy-feedback]")?.remove();
-    const originalLabel = button.dataset.hsguruZhOriginalCopyLabel ?? button.getAttribute("aria-label") ?? "";
-    const originalBalloonPosition = button.dataset.hsguruZhOriginalBalloonPosition ?? button.getAttribute("data-balloon-pos") ?? "";
-    button.dataset.hsguruZhCopyButton = "";
-    button.dataset.hsguruZhOriginalCopyLabel = originalLabel;
-    button.dataset.hsguruZhOriginalBalloonPosition = originalBalloonPosition;
+  function showCopiedFeedback(button, onFinish) {
+    const originalLabel = button.getAttribute("aria-label");
+    const originalBalloonPosition = button.getAttribute("data-balloon-pos");
+    let restored = false;
     button.setAttribute("aria-label", "已复制");
     button.removeAttribute("data-balloon-pos");
     const restoreLabel = () => {
-      if (originalLabel) button.setAttribute("aria-label", originalLabel);
-      else button.removeAttribute("aria-label");
-      if (originalBalloonPosition) {
-        button.setAttribute("data-balloon-pos", originalBalloonPosition);
-      } else {
-        button.removeAttribute("data-balloon-pos");
+      if (restored) return;
+      restored = true;
+      button.removeEventListener("pointerleave", restoreAfterPointerExit);
+      if (button.getAttribute("aria-label") === "已复制") {
+        if (originalLabel === null) button.removeAttribute("aria-label");
+        else button.setAttribute("aria-label", originalLabel);
       }
-      delete button.dataset.hsguruZhCopyButton;
-      delete button.dataset.hsguruZhOriginalCopyLabel;
-      delete button.dataset.hsguruZhOriginalBalloonPosition;
+      if (originalBalloonPosition !== null && !button.hasAttribute("data-balloon-pos")) {
+        button.setAttribute("data-balloon-pos", originalBalloonPosition);
+      }
+      if (!badge.isConnected) onFinish();
     };
     const restoreAfterPointerExit = () => {
       button.blur();
@@ -938,54 +941,72 @@
     window.requestAnimationFrame(() => {
       badge.style.opacity = "1";
     });
-    window.setTimeout(() => {
+    const timer = window.setTimeout(() => {
       badge.style.opacity = "0";
-      if (!button.matches(":hover")) restoreAfterPointerExit();
-      window.setTimeout(() => badge.remove(), 140);
+      if (!restored && !button.matches(":hover")) restoreAfterPointerExit();
+      window.setTimeout(() => {
+        badge.remove();
+        if (restored) onFinish();
+      }, 140);
     }, 1200);
+    return () => {
+      window.clearTimeout(timer);
+      restoreLabel();
+      badge.remove();
+    };
   }
   function installDeckCopyButtonTranslation(isEnabled, setClipboard) {
+    let feedback;
+    function copy(event, button, text) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      setClipboard(text);
+      feedback?.clear();
+      const clear = showCopiedFeedback(button, () => {
+        if (feedback?.clear === clear) feedback = void 0;
+      });
+      feedback = { button, clear };
+    }
     document.addEventListener(
       "click",
       (event) => {
         if (!isEnabled() || !(event.target instanceof Element)) return;
+        if (event.target.closest("[data-clipboard-target]")) return;
         const clipboardTrigger = event.target.closest(
           "[data-clipboard-text]"
         );
-        const clipboardText = clipboardTrigger?.getAttribute(
-          "data-clipboard-text"
-        );
-        if (clipboardTrigger && clipboardText) {
+        if (clipboardTrigger) {
+          const clipboardText = clipboardTrigger.getAttribute("data-clipboard-text") ?? "";
           const translated = translateCopiedDeckText(clipboardText);
-          if (translated !== clipboardText) {
-            event.preventDefault();
-            event.stopImmediatePropagation();
-            setClipboard(translated);
-            showCopiedFeedback(clipboardTrigger);
-            return;
-          }
+          if (translated !== clipboardText)
+            copy(event, clipboardTrigger, translated);
+          return;
         }
         const button = event.target.closest("button");
         if (!button) return;
-        const label = button.getAttribute("aria-label")?.trim();
-        const text = button.textContent?.trim();
-        if (!button.hasAttribute("data-hsguru-zh-copy-button") && label !== "Copy" && label !== "复制" && text !== "Copy" && text !== "复制") {
+        const label = button.getAttribute("aria-label")?.trim() || button.textContent?.trim();
+        if (button !== feedback?.button && label !== "Copy" && label !== "复制")
           return;
-        }
         const heading = findDeckHeading(button);
-        const deckName = heading?.querySelector(
+        if (!heading) return;
+        const deckName = heading.querySelector(
           'a[href*="/deck/"], a[href*="/archetype/"]'
         )?.textContent?.trim();
-        const deckCode = heading ? extractDeckCode(heading) : void 0;
-        const deckUrl = heading ? getDeckUrl(heading) : void 0;
+        const deckCode = extractDeckCode(heading);
+        const deckUrl = getDeckUrl(heading);
         if (!deckName || !deckCode || !deckUrl) return;
-        event.preventDefault();
-        event.stopImmediatePropagation();
-        setClipboard(createHsguruDeckCopyText(deckName, deckCode, deckUrl));
-        showCopiedFeedback(button);
+        copy(
+          event,
+          button,
+          createHsguruDeckCopyText(deckName, deckCode, deckUrl)
+        );
       },
       { capture: true }
     );
+    return () => {
+      feedback?.clear();
+      feedback = void 0;
+    };
   }
   function installDeckClipboardTranslation(clipboard, isEnabled) {
     if (!clipboard || typeof clipboard.writeText !== "function") return false;
@@ -1016,7 +1037,12 @@
   var cacheLifetime = 7 * 24 * 60 * 60 * 1e3;
   var dataBaseUrl = "https://api.hearthstonejson.com/v1/latest";
   var pendingNetworkLoad;
-  function requestJson(url) {
+  function isCard(value) {
+    if (!value || typeof value !== "object") return false;
+    const card = value;
+    return typeof card.id === "string" && card.id.length > 0 && (card.dbfId === void 0 || Number.isSafeInteger(card.dbfId)) && (card.name === void 0 || typeof card.name === "string") && (card.text === void 0 || typeof card.text === "string") && (card.flavor === void 0 || typeof card.flavor === "string");
+  }
+  function requestCards(url) {
     return new Promise((resolve, reject) => {
       GM_xmlhttpRequest({
         method: "GET",
@@ -1028,7 +1054,11 @@
             return;
           }
           try {
-            resolve(JSON.parse(response.responseText));
+            const cards = JSON.parse(response.responseText);
+            if (!Array.isArray(cards) || !cards.length || !cards.every(isCard)) {
+              throw new Error("卡牌数据为空或格式无效");
+            }
+            resolve(cards);
           } catch (error) {
             reject(error);
           }
@@ -1038,32 +1068,24 @@
       });
     });
   }
-  function buildCardDictionary(englishCards, chineseCards) {
-    const chineseNames = new Map(
-      chineseCards.filter(
-        (card) => Boolean(card.name)
-      ).map((card) => [card.id, card.name])
-    );
-    return Object.fromEntries(
-      englishCards.flatMap((card) => {
-        const chineseName = chineseNames.get(card.id);
-        if (!card.name || !chineseName || card.name === chineseName) return [];
-        return [[card.name, chineseName]];
-      })
-    );
-  }
   function extractBoldPhrases(text) {
     return [...text.matchAll(/<b>(.*?)<\/b>/gis)].map((match) => match[1]);
   }
   function normalizeKeywordPhrase(source) {
     return source.replaceAll(" ", " ").replace(/[:：].*$/s, "").replace(/\s*[（(]\s*\d+\s*[）)]\s*$/u, "").replace(/\s*[+＋]\s*\d+.*$/u, "").replace(/\s+[-–—]\s*$/u, "").trim();
   }
-  function buildCardKeywordDictionary(englishCards, chineseCards) {
-    const chineseCardsById = new Map(chineseCards.map((card) => [card.id, card]));
-    const entries = [];
+  function buildCardDictionaries(englishCards, chineseCards) {
+    const chineseCardsById = /* @__PURE__ */ new Map();
+    for (const card of chineseCards) chineseCardsById.set(card.id, card);
+    const names = [];
+    const keywords = [];
     for (const englishCard of englishCards) {
       const chineseCard = chineseCardsById.get(englishCard.id);
-      if (!englishCard.text || !chineseCard?.text) continue;
+      if (!chineseCard) continue;
+      if (englishCard.name && chineseCard.name && englishCard.name !== chineseCard.name) {
+        names.push([englishCard.name, chineseCard.name]);
+      }
+      if (!englishCard.text || !chineseCard.text) continue;
       const englishPhrases = extractBoldPhrases(englishCard.text);
       const chinesePhrases = extractBoldPhrases(chineseCard.text);
       if (englishPhrases.length !== chinesePhrases.length) continue;
@@ -1071,39 +1093,28 @@
         const english = normalizeKeywordPhrase(englishPhrases[index]);
         const chinese = normalizeKeywordPhrase(chinesePhrases[index]);
         if (english && chinese && english !== chinese) {
-          entries.push([english, chinese]);
+          keywords.push([english, chinese]);
         }
       }
     }
-    return Object.fromEntries(entries);
+    return {
+      dictionary: Object.fromEntries(names),
+      keywordDictionary: Object.fromEntries(keywords)
+    };
   }
-  function buildCardRenderIds(cards) {
-    return Object.fromEntries(
-      cards.flatMap(
-        (card) => typeof card.dbfId === "number" ? [[String(card.dbfId), card.id]] : []
-      )
-    );
-  }
-  function buildCardNamesByDbfId(cards) {
-    return Object.fromEntries(
-      cards.flatMap(
-        (card) => typeof card.dbfId === "number" && card.name ? [[String(card.dbfId), card.name]] : []
-      )
-    );
-  }
-  function buildCardTextsByDbfId(cards) {
-    return Object.fromEntries(
-      cards.flatMap(
-        (card) => typeof card.dbfId === "number" && card.text ? [[String(card.dbfId), card.text]] : []
-      )
-    );
-  }
-  function buildCardFlavorsByDbfId(cards) {
-    return Object.fromEntries(
-      cards.flatMap(
-        (card) => typeof card.dbfId === "number" && card.flavor ? [[String(card.dbfId), card.flavor]] : []
-      )
-    );
+  function buildCardIndexes(cards) {
+    const renderIdsByDbfId = {};
+    const namesByDbfId = {};
+    const textsByDbfId = {};
+    const flavorsByDbfId = {};
+    for (const { dbfId, id, name, text, flavor } of cards) {
+      if (dbfId === void 0) continue;
+      renderIdsByDbfId[dbfId] = id;
+      if (name) namesByDbfId[dbfId] = name;
+      if (text) textsByDbfId[dbfId] = text;
+      if (flavor) flavorsByDbfId[dbfId] = flavor;
+    }
+    return { renderIdsByDbfId, namesByDbfId, textsByDbfId, flavorsByDbfId };
   }
   function isStringEntries(value) {
     if (!Array.isArray(value)) return false;
@@ -1117,7 +1128,7 @@
   function isValidCache(value) {
     if (!value || typeof value !== "object") return false;
     const cache = value;
-    return cache.schemaVersion === cacheSchemaVersion && typeof cache.updatedAt === "number" && Number.isFinite(cache.updatedAt) && cache.updatedAt >= 0 && isStringEntries(cache.entries) && isStringEntries(cache.renderIdsByDbfId) && isStringEntries(cache.namesByDbfId) && isStringEntries(cache.textsByDbfId) && isStringEntries(cache.flavorsByDbfId) && isStringEntries(cache.keywordEntries);
+    return cache.schemaVersion === cacheSchemaVersion && typeof cache.updatedAt === "number" && Number.isFinite(cache.updatedAt) && cache.updatedAt >= 0 && isStringEntries(cache.entries) && cache.entries.length > 0 && isStringEntries(cache.renderIdsByDbfId) && cache.renderIdsByDbfId.length > 0 && isStringEntries(cache.namesByDbfId) && cache.namesByDbfId.length > 0 && isStringEntries(cache.textsByDbfId) && isStringEntries(cache.flavorsByDbfId) && isStringEntries(cache.keywordEntries);
   }
   function readCardCache() {
     try {
@@ -1154,30 +1165,25 @@
   async function fetchCardLocalization(validCache) {
     try {
       const [englishCards, chineseCards] = await Promise.all([
-        requestJson(
-          `${dataBaseUrl}/enUS/cards.collectible.json`
-        ),
-        requestJson(`${dataBaseUrl}/zhCN/cards.json`)
+        requestCards(`${dataBaseUrl}/enUS/cards.collectible.json`),
+        requestCards(`${dataBaseUrl}/zhCN/cards.json`)
       ]);
-      const dictionary2 = buildCardDictionary(englishCards, chineseCards);
-      const keywordDictionary = buildCardKeywordDictionary(
+      const { dictionary: dictionary2, keywordDictionary } = buildCardDictionaries(
         englishCards,
         chineseCards
       );
-      const renderIdsByDbfId = buildCardRenderIds(chineseCards);
-      const namesByDbfId = buildCardNamesByDbfId(chineseCards);
-      const textsByDbfId = buildCardTextsByDbfId(chineseCards);
-      const flavorsByDbfId = buildCardFlavorsByDbfId(chineseCards);
+      const indexes = buildCardIndexes(chineseCards);
       const nextCache = {
         schemaVersion: cacheSchemaVersion,
         updatedAt: Date.now(),
         entries: Object.entries(dictionary2),
-        renderIdsByDbfId: Object.entries(renderIdsByDbfId),
-        namesByDbfId: Object.entries(namesByDbfId),
-        textsByDbfId: Object.entries(textsByDbfId),
-        flavorsByDbfId: Object.entries(flavorsByDbfId),
+        renderIdsByDbfId: Object.entries(indexes.renderIdsByDbfId),
+        namesByDbfId: Object.entries(indexes.namesByDbfId),
+        textsByDbfId: Object.entries(indexes.textsByDbfId),
+        flavorsByDbfId: Object.entries(indexes.flavorsByDbfId),
         keywordEntries: Object.entries(keywordDictionary)
       };
+      if (!isValidCache(nextCache)) throw new Error("卡牌翻译数据不完整");
       try {
         GM_setValue(cacheKey, nextCache);
       } catch (error) {
@@ -1186,10 +1192,7 @@
       return {
         updatedAt: nextCache.updatedAt,
         dictionary: dictionary2,
-        renderIdsByDbfId,
-        namesByDbfId,
-        textsByDbfId,
-        flavorsByDbfId,
+        ...indexes,
         keywordDictionary,
         source: "network"
       };
@@ -1379,6 +1382,7 @@
     Search: "搜索",
     Submit: "提交",
     Apply: "应用",
+    Save: "保存",
     New: "新建",
     Delete: "删除",
     View: "查看",
@@ -1463,6 +1467,12 @@
     "Twitch Channel D0nkeyHS": "D0nkeyHS 的 Twitch 频道",
     "No ads & more": "无广告及更多权益",
     "Type or paste": "输入或粘贴",
+    "Omni Bar": "万能搜索框",
+    "Type or paste something to get relevant links. Currently supported:": "输入或粘贴内容，即可获取相关链接。目前支持：",
+    "Battlefy link": "Battlefy 链接",
+    Deckcode: "套牌代码",
+    Battletags: "战网昵称",
+    "More is planned! If you have an idea join my discord to share it after checking the pinned post": "更多功能正在计划中！如果你有好的想法，欢迎加入我的 Discord，查看置顶消息后分享你的建议。",
     // 卡牌详情页
     Wiki: "维基",
     "Official Site": "官方网站",
@@ -1587,6 +1597,9 @@
     "New match": "新建对战",
     "New Match": "新建对战",
     "Your matches": "我的对战",
+    "Format Guide": "赛制说明（英文）",
+    "Conquest vs LHS guide": "征服与 KOF 赛制对比（英文）",
+    "Full explanation in Esports Guide →": "查看完整赛制说明（英文）→",
     "No matches yet. Create one and challenge a friend!": "暂无对战。新建一场对战，邀请好友来挑战吧！",
     "Best of": "最多局数",
     "Deck format": "套牌模式",
@@ -1595,6 +1608,14 @@
     Conquest: "征服赛制",
     "Last Hero Standing (King of the Hill)": "KOF 赛制（擂台制）",
     "Last Hero Standing": "KOF 赛制",
+    "Conquest: winning with a deck retires it; losing lets you switch or replay. Win with every unbanned deck.": "征服赛制：获胜后必须更换套牌，落败后可自行决定是否更换。每套未被禁用的套牌各赢一局即可获胜。",
+    "Last Hero Standing (King of the Hill): winning decks must stay queued; losing decks are eliminated. Knock out every unbanned deck.": "KOF 赛制：获胜后继续使用同一套牌，落败后该套牌被淘汰。淘汰对手所有未被禁用的套牌即可获胜。",
+    "Goal: win one game with each of your unbanned decks.": "目标：用每套未被禁用的套牌各赢一局。",
+    "After winning: that deck is retired for the rest of the match.": "获胜后：本场对战不能再使用这套牌。",
+    "After losing: keep queuing it or switch to another unbanned deck.": "落败后：可以继续使用这套牌，也可以换用其他未被禁用的套牌。",
+    "Goal: eliminate all of your opponent's unbanned decks.": "目标：淘汰对手所有未被禁用的套牌。",
+    "After winning: you must keep playing the same deck.": "获胜后：必须继续使用同一套牌。",
+    "After losing: that deck is out — pick another unbanned deck.": "落败后：这套牌被淘汰，须换用其他未被禁用的套牌。",
     "Enforce card pool": "限制可用卡池",
     "Unique classes": "套牌职业不得重复",
     "Join link": "邀请链接",
@@ -1620,10 +1641,18 @@
     Place: "名次",
     Score: "积分",
     // 登录后的套牌表与群组页
+    "New Deck Sheet": "新建套牌表",
+    "Public Role": "公开权限",
+    "Group Role": "群组权限",
+    "Default Sort": "默认排序",
+    Oldest: "最早",
+    Comment: "备注",
+    Source: "来源",
     Owner: "所有者",
     Group: "群组",
     Actions: "操作",
     "Create Group": "创建群组",
+    "Discord link (optional)": "Discord 链接（可选）",
     // 登录后的个人数据页
     "Player: Deck Archetype": "玩家：套牌类型",
     "Deck Archetype": "套牌类型",
@@ -1712,7 +1741,7 @@
     "Fade rotating cards in decks": "淡化套牌中即将退环境的卡牌",
     "Default Sheet": "默认套牌表",
     "Default Source": "默认来源",
-    "Winrate/Impact Colors": "胜率/影响值颜色",
+    "Winrate/Impact Colors": "胜率/胜率差配色",
     "Positive Color": "正值颜色",
     "Negative Color": "负值颜色",
     "Use Custom Hues": "使用自定义色相",
@@ -1830,7 +1859,7 @@
     "Includes Latest Set": "包含最新系列",
     "Include cards": "包含卡牌",
     "Exclude cards": "排除卡牌",
-    "Winrate %": "胜率 %",
+    "Winrate %": "胜率（%）",
     Winrate: "胜率",
     "Total Games": "总对局数",
     "Cheapest Deck": "最低造价套牌",
@@ -1861,16 +1890,16 @@
     Card: "卡牌",
     "Min Mull Count": "最少起手样本数",
     "Min Drawn Count": "最少抽到样本数",
-    "Counts Alongside Impact": "影响值旁显示样本数",
+    "Counts Alongside Impact": "在胜率差旁显示样本数",
     "Show Counts": "显示样本数",
     "Don't Show Counts": "不显示样本数",
     "Weighted Colors": "加权配色",
     "Positive/Negative Colors": "正负值配色",
     Opponent: "对手",
-    "Mulligan Impact": "起手影响",
-    "Drawn Impact": "抽到影响",
-    "Not Drawn Impact": "未抽到影响",
-    "Kept Impact": "留牌影响",
+    "Mulligan Impact": "起手胜率差",
+    "Drawn Impact": "抽到胜率差",
+    "Not Drawn Impact": "未抽到胜率差",
+    "Kept Impact": "留牌胜率差",
     "Archetype Stats": "套牌类型数据",
     "Archetype Replays": "套牌类型对局回放",
     "Replays Stats": "对局回放数据",
@@ -2044,10 +2073,18 @@
     warrior: "Warrior"
   };
   var matchFormLabels = {
+    "Last Hero Standing (LHS)": "KOF 赛制（擂台制）",
     Bans: "禁用套牌数",
     Decks: "套牌数",
     Enforced: "已限制",
     Unique: "不可重复"
+  };
+  var deckSheetRoles = {
+    Admin: "管理员",
+    Contributor: "贡献者",
+    Submitter: "提交者",
+    Viewer: "查看者",
+    Nothing: "无权限"
   };
 
   // src/deck-class-icons.ts
@@ -2118,6 +2155,9 @@
   }
 
   // src/i18n/card-text.ts
+  function plainCardText(source) {
+    return source.replace(/<br\s*\/?>/gi, "\n").replace(/<\/?(?:b|i|u|s|strong|em)>/gi, "");
+  }
   function lookupCardByHref(href, valuesByDbfId) {
     const dbfId = getCardDbfIdFromHref(href);
     return dbfId ? valuesByDbfId[dbfId] : void 0;
@@ -2125,20 +2165,19 @@
   function translateCardLabelByHref(source, href, namesByDbfId, dictionary2, cardDictionary) {
     const name = lookupCardByHref(href, namesByDbfId);
     if (!name) return source;
-    const counted = source.trim().match(/^(\d+)x (.+)$/);
-    if (counted && Object.hasOwn(cardDictionary, counted[2])) {
-      return replacePreservingWhitespace(source, `${counted[1]}x ${name}`);
+    const label = source.trim();
+    const count = label.match(/^\d+x /)?.[0] ?? "";
+    const card = label.slice(count.length);
+    if (Object.hasOwn(cardDictionary, card)) {
+      return replacePreservingWhitespace(source, count + name);
     }
-    const match = source.trim().match(
-      /^(?:(\d+)x )?[^\n]+? \((?:(\d+) mana|(Minion|Spell|Weapon|Location|Hero))\)$/
+    const match = card.match(
+      /^[^\n]+? \((?:(\d+) mana|(Minion|Spell|Weapon|Location|Hero))\)$/
     );
     if (!match) return source;
-    const detail = match[2] !== void 0 ? `${match[2]} 费` : dictionary2[match[3]];
+    const detail = match[1] ? `${match[1]} 费` : dictionary2[match[2]];
     if (!detail) return source;
-    return replacePreservingWhitespace(
-      source,
-      `${match[1] ? `${match[1]}x ` : ""}${name}（${detail}）`
-    );
+    return replacePreservingWhitespace(source, `${count}${name}（${detail}）`);
   }
   function translateCardTextByHref(source, href, valuesByDbfId) {
     if (source.trim() === "") return source;
@@ -2181,8 +2220,22 @@
     "套牌类型",
     "对手套牌类型"
   ]);
-  function isStreamerName(element) {
-    return /^\/streamer-decks\/?$/.test(window.location.pathname) && element.matches(
+  function isUserName(element, label) {
+    const link = element.closest("a[href]");
+    const href = link?.getAttribute("href");
+    if (label && link && href?.startsWith("/player-profile/")) {
+      if (label === "Player Profile" && link.matches("nav a.navbar-item"))
+        return false;
+      if (href.startsWith(`${window.location.pathname}?`) && /[?&](?:limit|ldb_leaderboard_id|ldb_region)=/.test(href) && link.matches("main div[x-data] a"))
+        return false;
+    }
+    if (href && /^(?:https:\/\/(?:www\.)?hsguru\.com)?\/(?:player|player-profile)\/[^/?#]+/.test(
+      href
+    ))
+      return true;
+    if (window.location.pathname.startsWith("/player-profile/") && element.closest("main h1"))
+      return true;
+    return /^\/streamer-decks\/?$/.test(window.location.pathname) && !!element.closest(
       'a.is-link[href*="twitch_id="], a[href*="twitch_id="] span.tw-truncate, a[href^="https://www.twitch.tv/"] > span:first-of-type'
     );
   }
@@ -2214,18 +2267,31 @@
   function getCardHref(element) {
     return element.closest('a[href*="/card/"]')?.getAttribute("href");
   }
-  function getCardDetailField(element) {
-    if (!/^\/card\/\d+/.test(window.location.pathname)) return void 0;
-    if (element.matches("main h1")) return "name";
+  var controlSelector = 'button, [role="button"]:not(a[href*="/card/"])';
+  function getCardField(element) {
+    const name = element.closest(".card-name");
+    const href = window.location.pathname;
+    const isDetail = /^\/card\/\d+(?:\/|$)/.test(href);
+    if (!name && !isDetail) return void 0;
+    if (element.closest(controlSelector)) return void 0;
+    const link = name && getCardHref(name);
+    if (name && link) return { element: name, kind: "name", href: link };
+    if (!isDetail) return void 0;
+    const heading = element.closest("main h1");
+    if (heading) return { element: heading, kind: "name", href };
     const cell = element.closest("td");
     const row = cell?.parentElement;
     const cells = row?.querySelectorAll(":scope > td");
     if (!cell || !cells || cells[1] !== cell) return void 0;
     const label = cells[0]?.textContent?.trim();
-    if (label === "Name" || label === "名称") return "name";
-    if (label === "Text" || label === "卡牌文本") return "text";
-    if (label === "Flavor Text" || label === "趣味描述") return "flavor";
-    if (label === "Keywords" || label === "关键词") return "keywords";
+    if (label === "Name" || label === "名称")
+      return { element: cell, kind: "name", href };
+    if (label === "Text" || label === "卡牌文本")
+      return { element: cell, kind: "text", href };
+    if (label === "Flavor Text" || label === "趣味描述")
+      return { element: cell, kind: "flavor", href };
+    if (label === "Keywords" || label === "关键词")
+      return { element: cell, kind: "keywords", href };
     return void 0;
   }
   function getCountryCodeFromElement(element) {
@@ -2234,6 +2300,18 @@
     }
     const countryLabel = element.closest('label[for^="country["]');
     return countryLabel?.getAttribute("for")?.match(/^country\[([A-Z]{2})\]$/)?.[1];
+  }
+  function walkPage(root, visit) {
+    if (root instanceof Text || root instanceof Element) visit(root);
+    if (!(root instanceof Element || root instanceof Document)) return;
+    const walker = document.createTreeWalker(
+      root,
+      NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT
+    );
+    let node;
+    while (node = walker.nextNode()) {
+      if (node instanceof Text || node instanceof Element) visit(node);
+    }
   }
   var PageTranslator = class {
     #resources;
@@ -2248,47 +2326,30 @@
       this.#resources = resources;
     }
     translate(root) {
-      if (root instanceof Text) {
-        this.#translateTextNode(root);
-        return;
+      if (root instanceof Element || root instanceof Document) {
+        this.#pruneRuneIcons(root);
+        if (root instanceof Element && root.closest(runeIconSelector)) return;
       }
-      if (!(root instanceof Element || root instanceof Document)) return;
-      this.#pruneRuneIcons(root);
-      if (root instanceof Element && root.closest(runeIconSelector)) return;
-      if (root instanceof Element) this.#translateElementAttributes(root);
-      const walker = document.createTreeWalker(
-        root,
-        NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT
-      );
-      let current;
-      while (current = walker.nextNode()) {
-        if (current instanceof Text) this.#translateTextNode(current);
-        else if (current instanceof Element)
-          this.#translateElementAttributes(current);
-      }
+      walkPage(root, (node) => {
+        if (node instanceof Text) this.#translateTextNode(node);
+        else this.#translateElementAttributes(node);
+      });
     }
     restore(root) {
-      if (root instanceof Text) {
-        this.#restoreTextNode(root);
-        return;
+      if (root instanceof Element || root instanceof Document) {
+        for (const icons of root.querySelectorAll(runeIconSelector))
+          icons.remove();
       }
-      if (!(root instanceof Element || root instanceof Document)) return;
-      for (const icons of root.querySelectorAll(runeIconSelector)) icons.remove();
-      if (root instanceof Element) this.#restoreElementAttributes(root);
-      const walker = document.createTreeWalker(
-        root,
-        NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT
-      );
-      let current;
-      while (current = walker.nextNode()) {
-        if (current instanceof Text) this.#restoreTextNode(current);
-        else if (current instanceof Element)
-          this.#restoreElementAttributes(current);
-      }
+      walkPage(root, (node) => {
+        if (node instanceof Text) this.#restoreTextNode(node);
+        else this.#restoreElementAttributes(node);
+      });
     }
     #translateTextNode(node) {
       const parent = node.parentElement;
-      if (!parent || ignoredElementNames.has(parent.tagName) || parent.matches('select[name="default_sheet_id"] option') || isStreamerName(parent) || parent.closest(runeIconSelector))
+      if (!parent || ignoredElementNames.has(parent.tagName) || parent.matches(
+        'select[name="default_sheet_id"] option, select[name="deck_sheet[group_id]"] option:not([value=""])'
+      ) || window.location.pathname === "/deck-sheets" && parent.closest('table a[href^="/deck-sheets/"]') || parent.closest(runeIconSelector))
         return;
       const previous = this.#translatedText.get(node);
       let original = node.data;
@@ -2300,41 +2361,85 @@
       }
       this.#removeRuneIcons(node);
       const label = original.trim();
-      if (!label) return;
-      const field = getCardDetailField(parent);
-      const href = parent.matches(".card-name") ? getCardHref(parent) : void 0;
+      if (!label || isUserName(parent, label)) return;
+      const field = getCardField(parent);
+      if (field) {
+        this.#translateCardField(field, node);
+        return;
+      }
+      const translated = this.#translateDeckText(
+        node,
+        parent,
+        original,
+        this.#translateLabel(parent, original, label)
+      );
+      this.#setTranslation(node, original, translated);
+    }
+    #setTranslation(node, original, translated) {
+      if (translated === original) this.#translatedText.delete(node);
+      else this.#translatedText.set(node, { original, translated });
+      if (node.data !== translated) node.data = translated;
+    }
+    #translateCardField({ element, kind, href }, node) {
       const resources = this.#resources;
-      let translated;
-      if (href || field === "name") {
-        translated = translateCardTextByHref(
-          original,
-          href ?? window.location.pathname,
-          resources.cardNamesByDbfId
-        );
-      } else if (field === "keywords") {
-        translated = translateCardKeywords(
-          original,
-          resources.cardKeywordDictionary
-        );
-      } else if (field) {
-        translated = translateCardTextByHref(
-          original,
-          window.location.pathname,
-          field === "text" ? resources.cardTextsByDbfId : resources.cardFlavorsByDbfId
-        );
-      } else {
-        translated = this.#translateDeckText(
+      if (kind === "keywords") {
+        this.#setTranslation(
           node,
-          parent,
-          original,
-          this.#translateLabel(parent, original, label)
+          node.data,
+          translateCardKeywords(node.data, resources.cardKeywordDictionary)
+        );
+        return;
+      }
+      const values = {
+        name: resources.cardNamesByDbfId,
+        text: resources.cardTextsByDbfId,
+        flavor: resources.cardFlavorsByDbfId
+      }[kind];
+      const value = lookupCardByHref(href, values);
+      if (!value) return;
+      const localized = kind === "name" ? value : plainCardText(value);
+      if (!localized) return;
+      if (element.firstChild === node && element.lastChild === node) {
+        this.#setTranslation(
+          node,
+          node.data,
+          replacePreservingWhitespace(node.data, localized)
+        );
+        return;
+      }
+      const parts = [];
+      walkPage(element, (part) => {
+        if (!(part instanceof Text)) return;
+        const parent = part.parentElement;
+        if (!parent || ignoredElementNames.has(parent.tagName) || isUserName(parent) || getCardField(parent)?.element !== element)
+          return;
+        const previous = this.#translatedText.get(part);
+        const original = previous?.translated === part.data ? previous.original : part.data;
+        parts.push({ node: part, original });
+      });
+      const source = parts.map((part) => part.original).join("");
+      const translated = replacePreservingWhitespace(source, localized);
+      if (translated === source) return;
+      const target = parts.find(
+        (part) => part.node.parentElement === element && part.original.trim()
+      ) ?? parts.find((part) => part.original.trim());
+      for (const part of parts) {
+        this.#setTranslation(
+          part.node,
+          part.original,
+          part === target ? translated : ""
         );
       }
-      if (translated === original) return;
-      this.#translatedText.set(node, { original, translated });
-      node.data = translated;
     }
     #translateLabel(parent, original, label) {
+      if (parent.matches(".modal-card-title") && parent.closest(".modal")?.querySelector('form[id^="sheet_form_edit_deck_sheet_inner_"]')) {
+        return translateDeckSheetEditTitle(original);
+      }
+      if (Object.hasOwn(deckSheetRoles, label) && parent.matches(
+        'select[name="deck_sheet[public_role]"] option, select[name="deck_sheet[group_role]"] option'
+      )) {
+        return replacePreservingWhitespace(original, deckSheetRoles[label]);
+      }
       if (Object.hasOwn(matchFormLabels, label) && parent.closest("form#match-new-form")) {
         return replacePreservingWhitespace(original, matchFormLabels[label]);
       }
@@ -2424,35 +2529,40 @@
       if (attribute === "placeholder" && element.id === "match-invite-battletag" && value === "Name#1234") {
         return "昵称#1234";
       }
+      if ((attribute === "alt" || attribute === "title" || attribute === "aria-label") && isUserName(element)) {
+        return value;
+      }
       const resources = this.#resources;
       if (attribute === "alt") {
         if (element.tagName === "IMG" && element.getAttribute("src") === `/images/icons/${value}.png` && Object.hasOwn(classIconNames, value)) {
           return resources.dictionary[classIconNames[value]] ?? value;
         }
-        const href2 = getCardHref(element);
-        if (href2)
-          return translateCardTextByHref(value, href2, resources.cardNamesByDbfId);
+        const href = getCardHref(element);
+        if (href)
+          return translateCardTextByHref(value, href, resources.cardNamesByDbfId);
       }
-      const translated = translateText(value, resources.dictionary);
-      if (translated !== value || attribute !== "title" && attribute !== "aria-label") {
-        return translated;
+      if (attribute === "title" || attribute === "aria-label") {
+        const href = getCardHref(element);
+        if (href && !element.closest(controlSelector)) {
+          return translateCardLabelByHref(
+            value,
+            href,
+            resources.cardNamesByDbfId,
+            resources.dictionary,
+            resources.cardDictionary
+          );
+        }
+        if (attribute === "aria-label" && element.matches('a[href^="https://www.twitch.tv/"]')) {
+          const channel = translateTwitchChannelLabel(value);
+          if (channel !== value) return channel;
+        }
       }
-      if (attribute === "aria-label" && element.matches('a[href^="https://www.twitch.tv/"]')) {
-        return translateTwitchChannelLabel(value);
-      }
-      const href = getCardHref(element);
-      if (!href) return value;
-      return translateCardLabelByHref(
-        value,
-        href,
-        resources.cardNamesByDbfId,
-        resources.dictionary,
-        resources.cardDictionary
-      );
+      return translateText(value, resources.dictionary);
     }
     #restoreElementAttributes(element) {
       const translations = this.#translatedAttributes.get(element);
       if (!translations) return;
+      this.#translatedAttributes.delete(element);
       for (const [attribute, translation] of translations) {
         if (element.getAttribute(attribute) === translation.translated) {
           element.setAttribute(attribute, translation.original);
@@ -2476,9 +2586,8 @@
 
   // src/mutation-roots.ts
   function findOutermostNodes(nodes, getParent) {
-    const uniqueNodes = [...new Set(nodes)];
-    const candidates = new Set(uniqueNodes);
-    return uniqueNodes.filter((node) => {
+    const candidates = new Set(nodes);
+    return [...candidates].filter((node) => {
       let parent = getParent(node);
       while (parent) {
         if (candidates.has(parent)) return false;
@@ -2516,7 +2625,7 @@
       unsafeWindow.navigator.clipboard,
       () => isEnabled
     );
-    installDeckCopyButtonTranslation(
+    const clearCopyFeedback = installDeckCopyButtonTranslation(
       () => isEnabled,
       (text) => GM_setClipboard(text)
     );
@@ -2532,6 +2641,11 @@
       updateDeckClassIcons(true);
       translateRoot(document.documentElement);
     }
+    function restorePage() {
+      clearCopyFeedback();
+      translator.restore(document.documentElement);
+      restoreCardImages(document.documentElement);
+    }
     function toggleTranslation() {
       isEnabled = !isEnabled;
       localStorage.setItem(storageKey, String(isEnabled));
@@ -2539,8 +2653,7 @@
         translatePage();
       } else if (document.documentElement) {
         updateDeckClassIcons(false);
-        translator.restore(document.documentElement);
-        restoreCardImages(document.documentElement);
+        restorePage();
         document.documentElement.lang = originalDocumentLanguage;
       }
       const liveSocket = unsafeWindow.liveSocket;
@@ -2569,7 +2682,7 @@
       updateCardsMenuId = GM_registerMenuCommand(
         cardUpdateMenuLabel(appliedCardLocalization?.updatedAt),
         () => {
-          void updateCardTranslations(true);
+          void refreshCardTranslations();
         }
       );
     }
@@ -2606,47 +2719,47 @@
         window.setTimeout(() => notice.remove(), 3200);
       }
     }
-    async function updateCardTranslations(forceRefresh = false) {
-      if (forceRefresh && isCardUpdateInProgress) return;
-      if (forceRefresh) {
-        isCardUpdateInProgress = true;
-        showCardUpdateNotice("正在更新卡牌翻译数据…", "loading");
+    function applyCardTranslations(cards) {
+      if (appliedCardLocalization === cards || appliedCardLocalization && cards.source === "stale-cache")
+        return;
+      if (appliedCardLocalization && isEnabled && document.documentElement) {
+        restorePage();
       }
+      translator.replaceResources(createTranslationResources(dictionary, cards));
+      appliedCardLocalization = cards;
+      translatePage();
+      registerCardUpdateMenu();
+      console.info(
+        `[HSGuru 中文助手] 已加载 ${Object.keys(cards.dictionary).length} 条卡牌翻译。`
+      );
+    }
+    function logCardLoadError(error) {
+      console.warn("[HSGuru 中文助手] 卡牌翻译数据加载失败。", error);
+    }
+    async function refreshCardTranslations() {
+      if (isCardUpdateInProgress) return;
+      isCardUpdateInProgress = true;
       try {
-        const cardLocalization = await loadCardLocalization(forceRefresh);
-        if (appliedCardLocalization !== cardLocalization) {
-          if (appliedCardLocalization && isEnabled && document.documentElement) {
-            translator.restore(document.documentElement);
-            restoreCardImages(document.documentElement);
-          }
-          translator.replaceResources(
-            createTranslationResources(dictionary, cardLocalization)
+        showCardUpdateNotice("正在更新卡牌翻译数据…", "loading");
+        const cards = await loadCardLocalization(true);
+        applyCardTranslations(cards);
+        if (cards.source !== "network") {
+          showCardUpdateNotice(
+            appliedCardLocalization?.source === "network" ? "更新失败，已保留当前卡牌翻译" : "更新失败，已继续使用原有缓存",
+            "error"
           );
-          appliedCardLocalization = cardLocalization;
-          translatePage();
-          registerCardUpdateMenu();
-          console.info(
-            `[HSGuru 中文助手] 已加载 ${Object.keys(cardLocalization.dictionary).length} 条卡牌翻译。`
-          );
+          return;
         }
-        if (forceRefresh) {
-          if (cardLocalization.source === "network") {
-            const cardCount = Object.keys(cardLocalization.namesByDbfId).length;
-            showCardUpdateNotice(
-              `卡牌翻译数据已更新（${cardCount.toLocaleString("zh-CN")} 张）`,
-              "success"
-            );
-          } else {
-            showCardUpdateNotice("更新失败，已继续使用原有缓存", "error");
-          }
-        }
+        const cardCount = Object.keys(cards.namesByDbfId).length;
+        showCardUpdateNotice(
+          `卡牌翻译数据已更新（${cardCount.toLocaleString("zh-CN")} 张）`,
+          "success"
+        );
       } catch (error) {
-        if (forceRefresh) {
-          showCardUpdateNotice("卡牌翻译数据更新失败，请稍后重试", "error");
-        }
-        console.warn("[HSGuru 中文助手] 卡牌翻译数据加载失败。", error);
+        showCardUpdateNotice("卡牌翻译数据更新失败，请稍后重试", "error");
+        logCardLoadError(error);
       } finally {
-        if (forceRefresh) isCardUpdateInProgress = false;
+        isCardUpdateInProgress = false;
       }
     }
     function start() {
@@ -2657,11 +2770,30 @@
         );
       }
       translatePage();
+      let detailId = getCardDbfIdFromHref(window.location.pathname);
       const observer = new MutationObserver((mutations) => {
         if (!isEnabled) return;
         updateDeckClassIcons(true);
         const candidates = [];
+        const nextDetailId = getCardDbfIdFromHref(window.location.pathname);
+        if (detailId !== nextDetailId) {
+          detailId = nextDetailId;
+          const main = document.querySelector("main");
+          if (main) {
+            translator.restore(main);
+            candidates.push(main);
+          }
+        }
         for (const mutation of mutations) {
+          if (mutation.attributeName === "href") {
+            const link = mutation.target;
+            if (!(link instanceof Element) || link.tagName !== "A") continue;
+            const previous = getCardDbfIdFromHref(mutation.oldValue ?? "");
+            const current = getCardDbfIdFromHref(link.getAttribute("href") ?? "");
+            if (previous === current) continue;
+            translator.restore(link);
+            link.parentElement?.querySelectorAll(`:scope > ${compactPreviewSelector}`).forEach((preview) => candidates.push(preview));
+          }
           if (mutation.type === "characterData" || mutation.type === "attributes" || mutation.type === "childList" && mutation.removedNodes.length > 0) {
             candidates.push(mutation.target);
           }
@@ -2678,10 +2810,11 @@
         characterData: true,
         subtree: true,
         attributes: true,
-        attributeFilter: [...translatableAttributes, "src"]
+        attributeOldValue: true,
+        attributeFilter: [...translatableAttributes, "src", "href", "card_id"]
       });
       registerMenus();
-      void updateCardTranslations();
+      void loadCardLocalization().then(applyCardTranslations).catch(logCardLoadError);
     }
     if (document.readyState === "loading") {
       document.addEventListener("DOMContentLoaded", start, { once: true });
