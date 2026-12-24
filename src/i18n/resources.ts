@@ -1,5 +1,5 @@
-import type { TranslationResources } from './page-translator';
-import type { TranslationDictionary } from './text';
+import type { TranslationResources } from './page-translator.ts';
+import type { TranslationDictionary } from './text.ts';
 
 interface CardTranslationResources {
   dictionary: TranslationDictionary;

@@ -1,4 +1,4 @@
-import { lookupTranslation } from './lookup';
+import { lookupTranslation } from './lookup.ts';
 
 const phraseTranslations: ReadonlyArray<readonly [string, string]> = [
   ['End of Turnadin', '回合结束骑'],
@@ -15,7 +15,7 @@ const phraseTranslations: ReadonlyArray<readonly [string, string]> = [
   ['Dragon Tamer', '驯龙'],
   ['Void Soul', '虚空灵魂'],
   ['Two-Bit', '二费'],
-  ['Tick Tock', '新任务'],
+  ['Tick Tock', '时光任务'],
   ['Huddle Up', '抱团'],
   ['Alternate Reality', '平行现实'],
   ['Jade Lotus', '青玉莲'],
@@ -26,7 +26,7 @@ const phraseTranslations: ReadonlyArray<readonly [string, string]> = [
   ['Small Spell', '小法术'],
   ['Spell Damage', '法强'],
   ['Star Grazer', '吞星兽'],
-  ['6 7', '六七费'],
+  ['6 7', '6/7'],
 ];
 
 const wordTranslations: Readonly<Record<string, string>> = {
@@ -53,7 +53,7 @@ const wordTranslations: Readonly<Record<string, string>> = {
   Miracle: '奇迹',
   Mill: '爆牌',
   Token: '超生',
-  Burn: '打脸',
+  Burn: '直伤',
   Big: '大哥',
   Pain: '自伤',
   Pure: '光铸',
@@ -212,7 +212,7 @@ const wordTranslations: Readonly<Record<string, string>> = {
   Lynessa: '莱妮莎',
   Leyline: '魔网',
   Linecracker: '阵线破坏者',
-  Manastorm: '牢斯',
+  Manastorm: '米尔牢斯',
   Mug: '法术',
   Seedlock: '任务术',
   Soothsayer: '预言师',
@@ -272,7 +272,7 @@ const wordTranslations: Readonly<Record<string, string>> = {
   Divergence: '裂解',
   Elise: '伊莉斯',
   Finja: '芬杰',
-  Fyrakk: '火龙',
+  Fyrakk: '菲莱克',
   Herenn: '赫雷恩',
   Krona: '克洛纳',
   Magmaw: '熔喉',

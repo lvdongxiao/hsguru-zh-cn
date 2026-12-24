@@ -3,9 +3,9 @@ import test from 'node:test';
 import {
   translateCardKeywords,
   translateCardTextByHref,
-} from '../src/i18n/card-text';
-import { dictionary as siteDictionary } from '../src/i18n/dictionary';
-import { translateCountryOption, translateText } from '../src/i18n/text';
+} from '../src/i18n/card-text.ts';
+import { dictionary as siteDictionary } from '../src/i18n/dictionary.ts';
+import { translateCountryOption, translateText } from '../src/i18n/text.ts';
 
 const dictionary = {
   Home: '首页',
@@ -508,7 +508,7 @@ test('translates profile settings and ISO country options', () => {
     'Fade rotating cards in decks': '淡化套牌中即将退环境的卡牌',
     'Default Sheet': '默认套牌表',
     'Default Source': '默认来源',
-    'Winrate/Impact Colors': '胜率/影响值颜色',
+    'Winrate/Impact Colors': '胜率/胜率差配色',
     'Positive Color': '正值颜色',
     'Negative Color': '负值颜色',
     'Use Custom Hues': '使用自定义色相',
@@ -1092,17 +1092,18 @@ test('translates deck card stats headings, filters, and columns', () => {
     'Archetype Card Stats': '套牌类型卡牌数据',
     'Min Mull Count': '最少起手样本数',
     'Min Drawn Count': '最少抽到样本数',
-    'Counts Alongside Impact': '影响值旁显示样本数',
+    'Counts Alongside Impact': '在胜率差旁显示样本数',
     'Show Counts': '显示样本数',
     "Don't Show Counts": '不显示样本数',
     'Weighted Colors': '加权配色',
     'Positive/Negative Colors': '正负值配色',
     Opponent: '对手',
     Card: '卡牌',
-    'Mulligan Impact': '起手影响',
-    'Drawn Impact': '抽到影响',
-    'Not Drawn Impact': '未抽到影响',
-    'Kept Impact': '留牌影响',
+    'Winrate %': '胜率（%）',
+    'Mulligan Impact': '起手胜率差',
+    'Drawn Impact': '抽到胜率差',
+    'Not Drawn Impact': '未抽到胜率差',
+    'Kept Impact': '留牌胜率差',
     'New!': '新功能！',
   };
 
@@ -1110,14 +1111,24 @@ test('translates deck card stats headings, filters, and columns', () => {
     assert.equal(translateText(english, siteDictionary), chinese);
   }
 
-  assert.equal(translateText('Mulligan Impact↓', siteDictionary), '起手影响↓');
-  assert.equal(translateText('Mulligan Impact↑', siteDictionary), '起手影响↑');
-  assert.equal(translateText('Drawn Impact↓', siteDictionary), '抽到影响↓');
+  assert.equal(
+    translateText('Mulligan Impact↓', siteDictionary),
+    '起手胜率差↓',
+  );
+  assert.equal(
+    translateText('Mulligan Impact↑', siteDictionary),
+    '起手胜率差↑',
+  );
+  assert.equal(translateText('Drawn Impact↓', siteDictionary), '抽到胜率差↓');
   assert.equal(
     translateText('Not Drawn Impact↑', siteDictionary),
-    '未抽到影响↑',
+    '未抽到胜率差↑',
   );
-  assert.equal(translateText('Kept Impact ↓', siteDictionary), '留牌影响 ↓');
+  assert.equal(translateText('Kept Impact ↓', siteDictionary), '留牌胜率差 ↓');
+  assert.equal(translateText(' Winrate % ↑ ', siteDictionary), ' 胜率（%） ↑ ');
+  for (const label of ['Winrate % change', 'Drawn impact', 'Kept Impactful']) {
+    assert.equal(translateText(label, siteDictionary), label);
+  }
 
   assert.equal(
     translateText('Two-Bit Rogue Deck Card Stats (Standard)', siteDictionary),

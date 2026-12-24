@@ -1,22 +1,30 @@
-import { localizeCardImages, restoreCardImages } from './card-images';
+import {
+  compactPreviewSelector,
+  localizeCardImages,
+  restoreCardImages,
+} from './card-images.ts';
 import {
   installChartLabelTranslation,
   nudgeHsguruCharts,
   redrawHsguruCharts,
-} from './chart-labels';
+} from './chart-labels.ts';
 import {
   installDeckClipboardTranslation,
   installDeckCopyButtonTranslation,
-} from './clipboard';
+} from './clipboard.ts';
 import {
   loadCardLocalization,
   type CardLocalization,
-} from './data/card-dictionary';
-import { createDeckClassIconUpdater } from './deck-class-icons';
-import { dictionary } from './i18n/dictionary';
-import { PageTranslator, translatableAttributes } from './i18n/page-translator';
-import { createTranslationResources } from './i18n/resources';
-import { findOutermostNodes } from './mutation-roots';
+} from './data/card-dictionary.ts';
+import { getCardDbfIdFromHref } from './data/card-id.ts';
+import { createDeckClassIconUpdater } from './deck-class-icons.ts';
+import { dictionary } from './i18n/dictionary.ts';
+import {
+  PageTranslator,
+  translatableAttributes,
+} from './i18n/page-translator.ts';
+import { createTranslationResources } from './i18n/resources.ts';
+import { findOutermostNodes } from './mutation-roots.ts';
 
 const storageKey = 'hsguru-zh-cn:enabled';
 
@@ -52,7 +60,7 @@ export function installHsguruZhCn(): void {
     unsafeWindow.navigator.clipboard,
     () => isEnabled,
   );
-  installDeckCopyButtonTranslation(
+  const clearCopyFeedback = installDeckCopyButtonTranslation(
     () => isEnabled,
     (text) => GM_setClipboard(text),
   );
@@ -71,6 +79,12 @@ export function installHsguruZhCn(): void {
     translateRoot(document.documentElement);
   }
 
+  function restorePage(): void {
+    clearCopyFeedback();
+    translator.restore(document.documentElement);
+    restoreCardImages(document.documentElement);
+  }
+
   function toggleTranslation(): void {
     isEnabled = !isEnabled;
     localStorage.setItem(storageKey, String(isEnabled));
@@ -79,8 +93,7 @@ export function installHsguruZhCn(): void {
       translatePage();
     } else if (document.documentElement) {
       updateDeckClassIcons(false);
-      translator.restore(document.documentElement);
-      restoreCardImages(document.documentElement);
+      restorePage();
       document.documentElement.lang = originalDocumentLanguage;
     }
 
@@ -116,7 +129,7 @@ export function installHsguruZhCn(): void {
     updateCardsMenuId = GM_registerMenuCommand(
       cardUpdateMenuLabel(appliedCardLocalization?.updatedAt),
       () => {
-        void updateCardTranslations(true);
+        void refreshCardTranslations();
       },
     );
   }
@@ -161,52 +174,56 @@ export function installHsguruZhCn(): void {
     }
   }
 
-  async function updateCardTranslations(forceRefresh = false): Promise<void> {
-    if (forceRefresh && isCardUpdateInProgress) return;
-    if (forceRefresh) {
-      isCardUpdateInProgress = true;
-      showCardUpdateNotice('正在更新卡牌翻译数据…', 'loading');
+  function applyCardTranslations(cards: CardLocalization): void {
+    // 启动和手动更新可能共享一次下载。失败时也不能用旧缓存覆盖内存中的新数据。
+    if (
+      appliedCardLocalization === cards ||
+      (appliedCardLocalization && cards.source === 'stale-cache')
+    )
+      return;
+
+    if (appliedCardLocalization && isEnabled && document.documentElement) {
+      restorePage();
     }
+    translator.replaceResources(createTranslationResources(dictionary, cards));
+    appliedCardLocalization = cards;
+    translatePage();
+    registerCardUpdateMenu();
+    console.info(
+      `[HSGuru 中文助手] 已加载 ${Object.keys(cards.dictionary).length} 条卡牌翻译。`,
+    );
+  }
 
+  function logCardLoadError(error: unknown): void {
+    console.warn('[HSGuru 中文助手] 卡牌翻译数据加载失败。', error);
+  }
+
+  async function refreshCardTranslations(): Promise<void> {
+    if (isCardUpdateInProgress) return;
+    isCardUpdateInProgress = true;
     try {
-      const cardLocalization = await loadCardLocalization(forceRefresh);
-      // 同一网络任务可能被启动加载和菜单更新共同等待，只应用一次结果。
-      if (appliedCardLocalization !== cardLocalization) {
-        // 首次加载前页面只使用界面词典，无需多做一次整页恢复。
-        // 后续刷新则先恢复旧资源生成的内容，避免残留旧译文和旧卡图。
-        if (appliedCardLocalization && isEnabled && document.documentElement) {
-          translator.restore(document.documentElement);
-          restoreCardImages(document.documentElement);
-        }
-        translator.replaceResources(
-          createTranslationResources(dictionary, cardLocalization),
+      showCardUpdateNotice('正在更新卡牌翻译数据…', 'loading');
+      const cards = await loadCardLocalization(true);
+      applyCardTranslations(cards);
+      if (cards.source !== 'network') {
+        showCardUpdateNotice(
+          appliedCardLocalization?.source === 'network'
+            ? '更新失败，已保留当前卡牌翻译'
+            : '更新失败，已继续使用原有缓存',
+          'error',
         );
-        appliedCardLocalization = cardLocalization;
-        translatePage();
-        registerCardUpdateMenu();
-        console.info(
-          `[HSGuru 中文助手] 已加载 ${Object.keys(cardLocalization.dictionary).length} 条卡牌翻译。`,
-        );
+        return;
       }
-
-      if (forceRefresh) {
-        if (cardLocalization.source === 'network') {
-          const cardCount = Object.keys(cardLocalization.namesByDbfId).length;
-          showCardUpdateNotice(
-            `卡牌翻译数据已更新（${cardCount.toLocaleString('zh-CN')} 张）`,
-            'success',
-          );
-        } else {
-          showCardUpdateNotice('更新失败，已继续使用原有缓存', 'error');
-        }
-      }
+      const cardCount = Object.keys(cards.namesByDbfId).length;
+      showCardUpdateNotice(
+        `卡牌翻译数据已更新（${cardCount.toLocaleString('zh-CN')} 张）`,
+        'success',
+      );
     } catch (error) {
-      if (forceRefresh) {
-        showCardUpdateNotice('卡牌翻译数据更新失败，请稍后重试', 'error');
-      }
-      console.warn('[HSGuru 中文助手] 卡牌翻译数据加载失败。', error);
+      showCardUpdateNotice('卡牌翻译数据更新失败，请稍后重试', 'error');
+      logCardLoadError(error);
     } finally {
-      if (forceRefresh) isCardUpdateInProgress = false;
+      isCardUpdateInProgress = false;
     }
   }
 
@@ -219,12 +236,34 @@ export function installHsguruZhCn(): void {
     }
     translatePage();
 
+    let detailId = getCardDbfIdFromHref(window.location.pathname);
     const observer = new MutationObserver((mutations) => {
       if (!isEnabled) return;
       updateDeckClassIcons(true);
 
       const candidates: Node[] = [];
+      const nextDetailId = getCardDbfIdFromHref(window.location.pathname);
+      if (detailId !== nextDetailId) {
+        detailId = nextDetailId;
+        const main = document.querySelector('main');
+        if (main) {
+          translator.restore(main);
+          candidates.push(main);
+        }
+      }
       for (const mutation of mutations) {
+        if (mutation.attributeName === 'href') {
+          const link = mutation.target;
+          if (!(link instanceof Element) || link.tagName !== 'A') continue;
+          const previous = getCardDbfIdFromHref(mutation.oldValue ?? '');
+          const current = getCardDbfIdFromHref(link.getAttribute('href') ?? '');
+          if (previous === current) continue;
+          // 链接变了，复用的文字、提示和卡图可能都没变。
+          translator.restore(link);
+          link.parentElement
+            ?.querySelectorAll(`:scope > ${compactPreviewSelector}`)
+            .forEach((preview) => candidates.push(preview));
+        }
         if (
           mutation.type === 'characterData' ||
           mutation.type === 'attributes' ||
@@ -247,11 +286,14 @@ export function installHsguruZhCn(): void {
       characterData: true,
       subtree: true,
       attributes: true,
-      attributeFilter: [...translatableAttributes, 'src'],
+      attributeOldValue: true,
+      attributeFilter: [...translatableAttributes, 'src', 'href', 'card_id'],
     });
 
     registerMenus();
-    void updateCardTranslations();
+    void loadCardLocalization()
+      .then(applyCardTranslations)
+      .catch(logCardLoadError);
   }
 
   if (document.readyState === 'loading') {

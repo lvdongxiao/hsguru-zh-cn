@@ -5,8 +5,8 @@ import {
   nudgeHsguruCharts,
   redrawHsguruCharts,
   translateChartText,
-} from '../src/chart-labels';
-import { dictionary } from '../src/i18n/dictionary';
+} from '../src/chart-labels.ts';
+import { dictionary } from '../src/i18n/dictionary.ts';
 
 test('translates meta chart axes, classes, and deck labels', () => {
   assert.equal(translateChartText('Winrate', dictionary), '胜率');

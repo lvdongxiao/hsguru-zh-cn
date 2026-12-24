@@ -1,7 +1,7 @@
-import { classEmblems } from './data/class-emblems';
-import { createDeckIconTooltip } from './deck-icon-tooltip';
-import { classIconNames, dictionary } from './i18n/dictionary';
-import { lookupTranslation } from './i18n/lookup';
+import { classEmblems } from './data/class-emblems.ts';
+import { createDeckIconTooltip } from './deck-icon-tooltip.ts';
+import { classIconNames, dictionary } from './i18n/dictionary.ts';
+import { lookupTranslation } from './i18n/lookup.ts';
 
 // 套牌网格和详情页共用标题栏末端的 .level-right。表格复用已有职业图片。
 const grid = 'main .decklist-info:not(.dust-bar)';

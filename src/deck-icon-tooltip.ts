@@ -1,4 +1,4 @@
-import { runeIconSelector } from './i18n/rune-icons';
+import { runeIconSelector } from './i18n/rune-icons.ts';
 
 /** 徽记和整组符文共用一个提示框，放在标题栏外，避免被 overflow: hidden 裁剪。 */
 export function createDeckIconTooltip(

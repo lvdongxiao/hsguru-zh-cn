@@ -1,5 +1,5 @@
-import { runeImages } from '../data/rune-images';
-import type { DeckRune } from './deck-names';
+import { runeImages } from '../data/rune-images.ts';
+import type { DeckRune } from './deck-names.ts';
 
 export const runeIconSelector = '[data-hsguru-zh-runes]';
 

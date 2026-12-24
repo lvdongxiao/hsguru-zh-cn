@@ -1,16 +1,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  buildCardDictionary,
-  buildCardFlavorsByDbfId,
-  buildCardKeywordDictionary,
-  buildCardNamesByDbfId,
-  buildCardRenderIds,
-  buildCardTextsByDbfId,
-} from '../src/data/card-dictionary';
+  buildCardDictionaries,
+  buildCardIndexes,
+} from '../src/data/card-dictionary.ts';
 
 test('pairs localized card names by stable card id', () => {
-  const result = buildCardDictionary(
+  const result = buildCardDictionaries(
     [
       { id: 'CARD_1', name: 'First Card' },
       { id: 'CARD_2', name: 'Second Card' },
@@ -22,25 +18,40 @@ test('pairs localized card names by stable card id', () => {
     ],
   );
 
-  assert.deepEqual(result, {
+  assert.deepEqual(result.dictionary, {
     'First Card': '第一张卡',
     'Second Card': '第二张卡',
   });
 });
 
+test('derives both dictionaries from the same card and keeps names on keyword mismatch', () => {
+  const result = buildCardDictionaries(
+    [
+      { id: 'ONE', name: 'First', text: '<b>Battlecry:</b> Draw.' },
+      { id: 'TWO', name: 'Second', text: '<b>Charge</b>' },
+    ],
+    [
+      { id: 'TWO', name: '第二张', text: '无对应关键词' },
+      { id: 'ONE', name: '第一张', text: '<b>战吼：</b>抽牌。' },
+    ],
+  );
+  assert.deepEqual(result.dictionary, { First: '第一张', Second: '第二张' });
+  assert.deepEqual(result.keywordDictionary, { Battlecry: '战吼' });
+});
+
 test('ignores cards without a usable localized name', () => {
   assert.deepEqual(
-    buildCardDictionary(
+    buildCardDictionaries(
       [{ id: 'SAME', name: 'Same' }, { id: 'EMPTY' }],
       [{ id: 'SAME', name: 'Same' }],
-    ),
+    ).dictionary,
     {},
   );
 });
 
 test('builds current and historical keyword translations from card JSON', () => {
   assert.deepEqual(
-    buildCardKeywordDictionary(
+    buildCardDictionaries(
       [
         {
           id: 'CARD_1',
@@ -69,7 +80,7 @@ test('builds current and historical keyword translations from card JSON', () => 
           text: '<b>法力渴求（6）：</b>做点什么。',
         },
       ],
-    ),
+    ).keywordDictionary,
     {
       Battlecry: '战吼',
       'Choose One': '抉择',
@@ -82,22 +93,22 @@ test('builds current and historical keyword translations from card JSON', () => 
 
 test('indexes localized card renders by HSGuru dbf id', () => {
   assert.deepEqual(
-    buildCardRenderIds([
+    buildCardIndexes([
       { id: 'CORE_BT_351', dbfId: 69586, name: '战斗邪犬' },
       { id: 'NO_DBF_ID', name: '无编号卡牌' },
-    ]),
+    ]).renderIdsByDbfId,
     { '69586': 'CORE_BT_351' },
   );
 });
 
 test('indexes collectible and attached localized card names by dbf id', () => {
   assert.deepEqual(
-    buildCardNamesByDbfId([
+    buildCardIndexes([
       { id: 'TIME_609', dbfId: 119707, name: '游侠将军希尔瓦娜斯' },
       { id: 'TIME_609t1', dbfId: 119705, name: '游侠队长奥蕾莉亚' },
       { id: 'TIME_609t2', dbfId: 119706, name: '游侠新兵温蕾萨' },
       { id: 'NO_DBF_ID', name: '无编号卡牌' },
-    ]),
+    ]).namesByDbfId,
     {
       '119705': '游侠队长奥蕾莉亚',
       '119706': '游侠新兵温蕾萨',
@@ -108,14 +119,14 @@ test('indexes collectible and attached localized card names by dbf id', () => {
 
 test('indexes localized card text by dbf id', () => {
   assert.deepEqual(
-    buildCardTextsByDbfId([
+    buildCardIndexes([
       {
         id: 'CARD_WITH_TEXT',
         dbfId: 100001,
         text: '来自 JSON 的中文卡牌文本',
       },
       { id: 'NO_TEXT', dbfId: 1 },
-    ]),
+    ]).textsByDbfId,
     {
       '100001': '来自 JSON 的中文卡牌文本',
     },
@@ -124,14 +135,14 @@ test('indexes localized card text by dbf id', () => {
 
 test('indexes localized flavor text by dbf id', () => {
   assert.deepEqual(
-    buildCardFlavorsByDbfId([
+    buildCardIndexes([
       {
         id: 'CARD_WITH_FLAVOR',
         dbfId: 100002,
         flavor: '来自 JSON 的中文趣味描述',
       },
       { id: 'NO_FLAVOR', dbfId: 2 },
-    ]),
+    ]).flavorsByDbfId,
     {
       '100002': '来自 JSON 的中文趣味描述',
     },

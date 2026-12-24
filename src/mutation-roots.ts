@@ -5,10 +5,9 @@ export function findOutermostNodes<T>(
   nodes: Iterable<T>,
   getParent: (node: T) => T | null,
 ): T[] {
-  const uniqueNodes = [...new Set(nodes)];
-  const candidates = new Set(uniqueNodes);
+  const candidates = new Set(nodes);
 
-  return uniqueNodes.filter((node) => {
+  return [...candidates].filter((node) => {
     let parent = getParent(node);
     while (parent) {
       if (candidates.has(parent)) return false;

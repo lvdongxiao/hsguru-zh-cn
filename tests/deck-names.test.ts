@@ -4,7 +4,7 @@ import {
   splitDeckRunePrefix,
   translateDeckName,
   translateDeckNameWithoutRunes,
-} from '../src/i18n/deck-names';
+} from '../src/i18n/deck-names.ts';
 
 test('combines an archetype and class into a conventional Chinese deck name', () => {
   assert.equal(translateDeckName('Face Hunter'), '打脸猎');
@@ -13,6 +13,27 @@ test('combines an archetype and class into a conventional Chinese deck name', ()
   assert.equal(translateDeckName('Leyline Mage'), '魔网法');
   assert.equal(translateDeckName('Merithra Druid'), '麦琳瑟拉德');
   assert.equal(translateDeckName("Lo'Gosh Warrior"), '洛戈什战');
+});
+
+test('distinguishes Burn from Face and keeps deck aliases case-sensitive and bounded', () => {
+  assert.equal(translateDeckName('Burn Mage'), '直伤法');
+  assert.equal(translateDeckName('Face Mage'), '打脸法');
+  assert.equal(
+    translateDeckName('Manastorm Mage Standard'),
+    '米尔牢斯法 标准模式',
+  );
+  assert.equal(translateDeckName('Fyrakk Rogue Wild'), '菲莱克贼 狂野模式');
+  for (const name of [
+    'Burning',
+    'burn',
+    'Manastorms',
+    'Fyrakks',
+    'Tick Tockers',
+    '16 7',
+    '6 70',
+  ]) {
+    assert.equal(translateDeckName(name), name);
+  }
 });
 
 test('translates Sneaky archetypes with exact token boundaries', () => {
@@ -194,7 +215,7 @@ test('translates current HSGuru shorthand names', () => {
   assert.equal(translateDeckName('AYAYA Rogue'), '艾雅贼');
   assert.equal(translateDeckName('Zee Shaman'), '随从萨');
   assert.equal(translateDeckName('XL Rafaamlock'), 'XL拉法姆术');
-  assert.equal(translateDeckName('6 7 Shredslock'), '六七费撕裂术');
+  assert.equal(translateDeckName('6 7 Shredslock'), '6/7撕裂术');
   assert.equal(translateDeckName("Alara'shi DH"), '阿莱纳希瞎');
   assert.equal(translateDeckName('Alternate Reality Druid'), '平行现实德');
   assert.equal(translateDeckName('Animancer Warlock'), '大哥术');
@@ -275,7 +296,7 @@ test('translates Standard deck archetype filters', () => {
     'Elise DH': '伊莉斯瞎',
     'Enrage Warrior': '激怒战',
     'Finja Paladin': '芬杰骑',
-    'Fyrakk Rogue': '火龙贼',
+    'Fyrakk Rogue': '菲莱克贼',
     'Gladiator Warrior': '角斗战',
     'Herenn DK': '赫雷恩DK',
     'Jade Lotus Warrior': '青玉莲战',
@@ -328,7 +349,10 @@ test('translates deck roots sampled across Standard, Wild, and Brawl', () => {
   assert.equal(translateDeckName('Evenlock'), '偶数术');
   assert.equal(translateDeckName('Discolock'), '弃牌术');
   assert.equal(translateDeckName('XL Exodia Mage'), 'XL艾克佐迪亚法');
-  assert.equal(translateDeckName('XL HL Tick Tock Warlock'), 'XL宇宙新任务术');
+  assert.equal(
+    translateDeckName('XL HL Tick Tock Warlock'),
+    'XL宇宙时光任务术',
+  );
 });
 
 test('covers the Wild 30-day, 50-game sample while preserving XL', () => {

@@ -1,5 +1,5 @@
-import { translateDynamicText } from './dynamic-rules';
-import { lookupTranslation } from './lookup';
+import { translateDynamicText } from './dynamic-rules.ts';
+import { lookupTranslation } from './lookup.ts';
 
 export type TranslationDictionary = Readonly<Record<string, string>>;
 

@@ -1,11 +1,21 @@
-import { getCardDbfIdFromHref } from '../data/card-id';
-import { lookupTranslation } from './lookup';
+import { getCardDbfIdFromHref } from '../data/card-id.ts';
+import { lookupTranslation } from './lookup.ts';
 import {
   replacePreservingWhitespace,
   type TranslationDictionary,
-} from './text';
+} from './text.ts';
 
-function lookupCardByHref(href: string, valuesByDbfId: TranslationDictionary) {
+/** 仅在显示时处理卡牌排版标记，保留原始数据供关键词提取。 */
+export function plainCardText(source: string): string {
+  return source
+    .replace(/<br\s*\/?>/gi, '\n')
+    .replace(/<\/?(?:b|i|u|s|strong|em)>/gi, '');
+}
+
+export function lookupCardByHref(
+  href: string,
+  valuesByDbfId: TranslationDictionary,
+) {
   const dbfId = getCardDbfIdFromHref(href);
   return dbfId ? valuesByDbfId[dbfId] : undefined;
 }
@@ -21,25 +31,20 @@ export function translateCardLabelByHref(
   const name = lookupCardByHref(href, namesByDbfId);
   if (!name) return source;
 
-  // 网格视图只标注数量和完整卡名。英文同名卡仍按链接中的 dbf id 选取译名。
-  const counted = source.trim().match(/^(\d+)x (.+)$/);
-  if (counted && Object.hasOwn(cardDictionary, counted[2])) {
-    return replacePreservingWhitespace(source, `${counted[1]}x ${name}`);
+  const label = source.trim();
+  const count = label.match(/^\d+x /)?.[0] ?? '';
+  const card = label.slice(count.length);
+  if (Object.hasOwn(cardDictionary, card)) {
+    return replacePreservingWhitespace(source, count + name);
   }
 
-  const match = source
-    .trim()
-    .match(
-      /^(?:(\d+)x )?[^\n]+? \((?:(\d+) mana|(Minion|Spell|Weapon|Location|Hero))\)$/,
-    );
-  if (!match) return source;
-  const detail =
-    match[2] !== undefined ? `${match[2]} 费` : dictionary[match[3]];
-  if (!detail) return source;
-  return replacePreservingWhitespace(
-    source,
-    `${match[1] ? `${match[1]}x ` : ''}${name}（${detail}）`,
+  const match = card.match(
+    /^[^\n]+? \((?:(\d+) mana|(Minion|Spell|Weapon|Location|Hero))\)$/,
   );
+  if (!match) return source;
+  const detail = match[1] ? `${match[1]} 费` : dictionary[match[2]];
+  if (!detail) return source;
+  return replacePreservingWhitespace(source, `${count}${name}（${detail}）`);
 }
 
 export function translateCardTextByHref(

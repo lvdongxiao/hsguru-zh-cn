@@ -4,7 +4,7 @@ import {
   createHsguruDeckCopyText,
   installDeckClipboardTranslation,
   translateCopiedDeckText,
-} from '../src/clipboard';
+} from '../src/clipboard.ts';
 
 const wildDeck = [
   '### XL Blood DK',
@@ -32,10 +32,10 @@ test('translates only the deck-name line in copied Hearthstone text', () => {
 });
 
 test('leaves unrelated copied text unchanged', () => {
-  assert.equal(
-    translateCopiedDeckText('### XL Blood DK\nordinary markdown'),
-    '### XL Blood DK\nordinary markdown',
-  );
+  for (const body of ['ordinary markdown', '# Class:', '# Format:']) {
+    const source = `### XL Blood DK\n${body}`;
+    assert.equal(translateCopiedDeckText(source), source);
+  }
 });
 
 test('translates the compact text copied by the HSGuru deck button', () => {
@@ -68,6 +68,7 @@ test('copies translated titles and omits runes from original and decorated names
   const url = 'https://www.hsguru.com/deck/123';
   for (const [name, title] of [
     ['Two-Bit Rogue', '二费贼'],
+    ['6 7 Shredslock', '6/7撕裂术'],
     ['BUU Egg DK', '蛋DK'],
     ['蛋DK', '蛋DK'],
     ['XL BUU Egg DK', 'XL蛋DK'],

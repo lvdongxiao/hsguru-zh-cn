@@ -36,7 +36,20 @@ const cacheLifetime = 7 * 24 * 60 * 60 * 1000;
 const dataBaseUrl = 'https://api.hearthstonejson.com/v1/latest';
 let pendingNetworkLoad: Promise<CardLocalization> | undefined;
 
-function requestJson<T>(url: string): Promise<T> {
+function isCard(value: unknown): value is LocalizedCard {
+  if (!value || typeof value !== 'object') return false;
+  const card = value as Partial<LocalizedCard>;
+  return (
+    typeof card.id === 'string' &&
+    card.id.length > 0 &&
+    (card.dbfId === undefined || Number.isSafeInteger(card.dbfId)) &&
+    (card.name === undefined || typeof card.name === 'string') &&
+    (card.text === undefined || typeof card.text === 'string') &&
+    (card.flavor === undefined || typeof card.flavor === 'string')
+  );
+}
+
+function requestCards(url: string): Promise<LocalizedCard[]> {
   return new Promise((resolve, reject) => {
     GM_xmlhttpRequest({
       method: 'GET',
@@ -49,7 +62,11 @@ function requestJson<T>(url: string): Promise<T> {
         }
 
         try {
-          resolve(JSON.parse(response.responseText) as T);
+          const cards: unknown = JSON.parse(response.responseText);
+          if (!Array.isArray(cards) || !cards.length || !cards.every(isCard)) {
+            throw new Error('卡牌数据为空或格式无效');
+          }
+          resolve(cards);
         } catch (error) {
           reject(error);
         }
@@ -58,27 +75,6 @@ function requestJson<T>(url: string): Promise<T> {
       ontimeout: () => reject(new Error('卡牌数据网络请求超时')),
     });
   });
-}
-
-export function buildCardDictionary(
-  englishCards: ReadonlyArray<LocalizedCard>,
-  chineseCards: ReadonlyArray<LocalizedCard>,
-): Record<string, string> {
-  const chineseNames = new Map(
-    chineseCards
-      .filter((card): card is LocalizedCard & { name: string } =>
-        Boolean(card.name),
-      )
-      .map((card) => [card.id, card.name]),
-  );
-
-  return Object.fromEntries(
-    englishCards.flatMap((card) => {
-      const chineseName = chineseNames.get(card.id);
-      if (!card.name || !chineseName || card.name === chineseName) return [];
-      return [[card.name, chineseName]];
-    }),
-  );
 }
 
 function extractBoldPhrases(text: string): string[] {
@@ -95,16 +91,26 @@ function normalizeKeywordPhrase(source: string): string {
     .trim();
 }
 
-export function buildCardKeywordDictionary(
+export function buildCardDictionaries(
   englishCards: ReadonlyArray<LocalizedCard>,
   chineseCards: ReadonlyArray<LocalizedCard>,
-): Record<string, string> {
-  const chineseCardsById = new Map(chineseCards.map((card) => [card.id, card]));
-  const entries: Array<[string, string]> = [];
+) {
+  const chineseCardsById = new Map<string, LocalizedCard>();
+  for (const card of chineseCards) chineseCardsById.set(card.id, card);
+  const names: Array<[string, string]> = [];
+  const keywords: Array<[string, string]> = [];
 
   for (const englishCard of englishCards) {
     const chineseCard = chineseCardsById.get(englishCard.id);
-    if (!englishCard.text || !chineseCard?.text) continue;
+    if (!chineseCard) continue;
+    if (
+      englishCard.name &&
+      chineseCard.name &&
+      englishCard.name !== chineseCard.name
+    ) {
+      names.push([englishCard.name, chineseCard.name]);
+    }
+    if (!englishCard.text || !chineseCard.text) continue;
 
     const englishPhrases = extractBoldPhrases(englishCard.text);
     const chinesePhrases = extractBoldPhrases(chineseCard.text);
@@ -114,60 +120,30 @@ export function buildCardKeywordDictionary(
       const english = normalizeKeywordPhrase(englishPhrases[index]);
       const chinese = normalizeKeywordPhrase(chinesePhrases[index]);
       if (english && chinese && english !== chinese) {
-        entries.push([english, chinese]);
+        keywords.push([english, chinese]);
       }
     }
   }
 
-  return Object.fromEntries(entries);
+  return {
+    dictionary: Object.fromEntries(names),
+    keywordDictionary: Object.fromEntries(keywords),
+  };
 }
 
-export function buildCardRenderIds(
-  cards: ReadonlyArray<LocalizedCard>,
-): Record<string, string> {
-  return Object.fromEntries(
-    cards.flatMap((card) =>
-      typeof card.dbfId === 'number'
-        ? [[String(card.dbfId), card.id] as const]
-        : [],
-    ),
-  );
-}
-
-export function buildCardNamesByDbfId(
-  cards: ReadonlyArray<LocalizedCard>,
-): Record<string, string> {
-  return Object.fromEntries(
-    cards.flatMap((card) =>
-      typeof card.dbfId === 'number' && card.name
-        ? [[String(card.dbfId), card.name] as const]
-        : [],
-    ),
-  );
-}
-
-export function buildCardTextsByDbfId(
-  cards: ReadonlyArray<LocalizedCard>,
-): Record<string, string> {
-  return Object.fromEntries(
-    cards.flatMap((card) =>
-      typeof card.dbfId === 'number' && card.text
-        ? [[String(card.dbfId), card.text] as const]
-        : [],
-    ),
-  );
-}
-
-export function buildCardFlavorsByDbfId(
-  cards: ReadonlyArray<LocalizedCard>,
-): Record<string, string> {
-  return Object.fromEntries(
-    cards.flatMap((card) =>
-      typeof card.dbfId === 'number' && card.flavor
-        ? [[String(card.dbfId), card.flavor] as const]
-        : [],
-    ),
-  );
+export function buildCardIndexes(cards: ReadonlyArray<LocalizedCard>) {
+  const renderIdsByDbfId: Record<string, string> = {};
+  const namesByDbfId: Record<string, string> = {};
+  const textsByDbfId: Record<string, string> = {};
+  const flavorsByDbfId: Record<string, string> = {};
+  for (const { dbfId, id, name, text, flavor } of cards) {
+    if (dbfId === undefined) continue;
+    renderIdsByDbfId[dbfId] = id;
+    if (name) namesByDbfId[dbfId] = name;
+    if (text) textsByDbfId[dbfId] = text;
+    if (flavor) flavorsByDbfId[dbfId] = flavor;
+  }
+  return { renderIdsByDbfId, namesByDbfId, textsByDbfId, flavorsByDbfId };
 }
 
 function isStringEntries(value: unknown): value is Array<[string, string]> {
@@ -195,8 +171,11 @@ function isValidCache(value: unknown): value is CardDictionaryCache {
     Number.isFinite(cache.updatedAt) &&
     cache.updatedAt >= 0 &&
     isStringEntries(cache.entries) &&
+    cache.entries.length > 0 &&
     isStringEntries(cache.renderIdsByDbfId) &&
+    cache.renderIdsByDbfId.length > 0 &&
     isStringEntries(cache.namesByDbfId) &&
+    cache.namesByDbfId.length > 0 &&
     isStringEntries(cache.textsByDbfId) &&
     isStringEntries(cache.flavorsByDbfId) &&
     isStringEntries(cache.keywordEntries)
@@ -257,30 +236,25 @@ async function fetchCardLocalization(
 ): Promise<CardLocalization> {
   try {
     const [englishCards, chineseCards] = await Promise.all([
-      requestJson<LocalizedCard[]>(
-        `${dataBaseUrl}/enUS/cards.collectible.json`,
-      ),
-      requestJson<LocalizedCard[]>(`${dataBaseUrl}/zhCN/cards.json`),
+      requestCards(`${dataBaseUrl}/enUS/cards.collectible.json`),
+      requestCards(`${dataBaseUrl}/zhCN/cards.json`),
     ]);
-    const dictionary = buildCardDictionary(englishCards, chineseCards);
-    const keywordDictionary = buildCardKeywordDictionary(
+    const { dictionary, keywordDictionary } = buildCardDictionaries(
       englishCards,
       chineseCards,
     );
-    const renderIdsByDbfId = buildCardRenderIds(chineseCards);
-    const namesByDbfId = buildCardNamesByDbfId(chineseCards);
-    const textsByDbfId = buildCardTextsByDbfId(chineseCards);
-    const flavorsByDbfId = buildCardFlavorsByDbfId(chineseCards);
+    const indexes = buildCardIndexes(chineseCards);
     const nextCache: CardDictionaryCache = {
       schemaVersion: cacheSchemaVersion,
       updatedAt: Date.now(),
       entries: Object.entries(dictionary),
-      renderIdsByDbfId: Object.entries(renderIdsByDbfId),
-      namesByDbfId: Object.entries(namesByDbfId),
-      textsByDbfId: Object.entries(textsByDbfId),
-      flavorsByDbfId: Object.entries(flavorsByDbfId),
+      renderIdsByDbfId: Object.entries(indexes.renderIdsByDbfId),
+      namesByDbfId: Object.entries(indexes.namesByDbfId),
+      textsByDbfId: Object.entries(indexes.textsByDbfId),
+      flavorsByDbfId: Object.entries(indexes.flavorsByDbfId),
       keywordEntries: Object.entries(keywordDictionary),
     };
+    if (!isValidCache(nextCache)) throw new Error('卡牌翻译数据不完整');
     try {
       GM_setValue(cacheKey, nextCache);
     } catch (error) {
@@ -290,10 +264,7 @@ async function fetchCardLocalization(
     return {
       updatedAt: nextCache.updatedAt,
       dictionary,
-      renderIdsByDbfId,
-      namesByDbfId,
-      textsByDbfId,
-      flavorsByDbfId,
+      ...indexes,
       keywordDictionary,
       source: 'network',
     };

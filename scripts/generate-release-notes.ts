@@ -5,7 +5,7 @@ const [releaseTag, outputPath] = process.argv.slice(2);
 
 if (!releaseTag || !outputPath) {
   console.error(
-    'Usage: node scripts/generate-release-notes.mjs <tag> <output-file>',
+    'Usage: node scripts/generate-release-notes.ts <tag> <output-file>',
   );
   process.exit(1);
 }
@@ -15,7 +15,7 @@ const repositoryUrl = repository ? `https://github.com/${repository}` : '';
 const greasyForkUrl =
   'https://greasyfork.org/zh-CN/scripts/590116-hsguru-%E4%B8%AD%E6%96%87%E5%8A%A9%E6%89%8B';
 
-const runGit = (...args) =>
+const runGit = (...args: string[]) =>
   execFileSync('git', args, { encoding: 'utf8' }).trim();
 
 let previousTag = '';
@@ -31,20 +31,21 @@ const revisionRange = previousTag
   : releaseTag;
 const log = runGit('log', '--format=%H%x1f%s', revisionRange);
 
-const categories = [
-  { title: '新增功能', types: new Set(['feat']) },
-  { title: '问题修复', types: new Set(['fix']) },
-  { title: '性能优化', types: new Set(['perf']) },
-  { title: '代码优化', types: new Set(['refactor']) },
-  { title: '文档更新', types: new Set(['docs']) },
-  {
-    title: '工程维护',
-    types: new Set(['build', 'chore', 'ci', 'style', 'test']),
-  },
-  { title: '其他变更', types: new Set() },
-];
+function createCategory(title: string, ...types: string[]) {
+  const items: string[] = [];
+  return { title, types, items };
+}
 
-const entries = new Map(categories.map(({ title }) => [title, []]));
+const other = createCategory('其他变更');
+const categories = [
+  createCategory('新增功能', 'feat'),
+  createCategory('问题修复', 'fix'),
+  createCategory('性能优化', 'perf'),
+  createCategory('代码优化', 'refactor'),
+  createCategory('文档更新', 'docs'),
+  createCategory('工程维护', 'build', 'chore', 'ci', 'style', 'test'),
+  other,
+];
 
 for (const line of log.split('\n').filter(Boolean)) {
   const [hash, subject] = line.split('\x1f');
@@ -57,20 +58,18 @@ for (const line of log.split('\n').filter(Boolean)) {
   }
 
   const category =
-    categories.find(({ types }) => types.has(type)) ?? categories.at(-1);
+    categories.find(({ types }) => types.includes(type)) ?? other;
   const shortHash = hash.slice(0, 7);
   const commitReference = repositoryUrl
     ? `([\`${shortHash}\`](${repositoryUrl}/commit/${hash}))`
     : `\`${shortHash}\``;
 
-  entries.get(category.title).push(`- ${description} ${commitReference}`);
+  category.items.push(`- ${description} ${commitReference}`);
 }
 
 const changeSections = [];
 
-for (const { title } of categories) {
-  const items = entries.get(title);
-
+for (const { title, items } of categories) {
   if (items.length === 0) {
     continue;
   }

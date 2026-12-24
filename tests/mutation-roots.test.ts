@@ -1,12 +1,15 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { findOutermostNodes } from '../src/mutation-roots';
+import { findOutermostNodes } from '../src/mutation-roots.ts';
 
 class TestNode {
+  readonly name: string;
   readonly children: TestNode[] = [];
   parent: TestNode | null = null;
 
-  constructor(readonly name: string) {}
+  constructor(name: string) {
+    this.name = name;
+  }
 
   append(...children: TestNode[]): this {
     for (const child of children) child.parent = this;

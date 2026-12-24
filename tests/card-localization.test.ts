@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { loadCardLocalization } from '../src/data/card-dictionary';
-import { createCardCache, setupCardStorage } from './helpers/card-localization';
+import { loadCardLocalization } from '../src/data/card-dictionary.ts';
+import {
+  createCardCache,
+  setupCardStorage,
+} from './helpers/card-localization.ts';
 
 test('uses a complete fresh cache and still fetches on manual refresh', async (t) => {
   const cache = createCardCache();
@@ -137,11 +140,43 @@ test('ignores malformed cache entries and replaces them from the network', async
   }
 });
 
+test('rejects unusable responses without replacing a working cache', async (t) => {
+  const storage = setupCardStorage(t, createCardCache());
+  for (const responseText of [
+    '[]',
+    '{}',
+    '[{}]',
+    '[{"id":"CARD_1","name":"没有编号"}]',
+  ]) {
+    const start = storage.requests.length;
+    const loading = loadCardLocalization(true);
+    storage.requests[start].onload({
+      status: 200,
+      responseText: '[{"id":"CARD_1","name":"Example Card"}]',
+    });
+    storage.requests[start + 1].onload({ status: 200, responseText });
+    const result = await loading;
+    assert.equal(result.source, 'stale-cache');
+    assert.equal(result.namesByDbfId['1'], '缓存译名');
+    assert.equal(storage.writes.length, 0);
+  }
+  storage.setCache(undefined);
+  const loading = loadCardLocalization();
+  for (const request of storage.requests.slice(-2)) {
+    request.onload({ status: 200, responseText: '[]' });
+  }
+  await assert.rejects(loading);
+  assert.equal(storage.writes.length, 0);
+});
+
 test('does not fall back to incomplete, malformed or unsupported caches', async (t) => {
   const storage = setupCardStorage(t);
   for (const invalid of [
     { namesByDbfId: undefined },
     { namesByDbfId: [null] },
+    { entries: [] },
+    { namesByDbfId: [] },
+    { renderIdsByDbfId: [] },
     { schemaVersion: 5 },
   ]) {
     storage.setCache({ ...createCardCache(), ...invalid });

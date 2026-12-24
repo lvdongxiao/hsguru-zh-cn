@@ -1,6 +1,6 @@
-import { translateDeckName } from './deck-names';
-import { lookupTranslation } from './lookup';
-import type { TranslationDictionary } from './text';
+import { translateDeckName } from './deck-names.ts';
+import { lookupTranslation } from './lookup.ts';
+import type { TranslationDictionary } from './text.ts';
 
 const monthNames = [
   'Jan',

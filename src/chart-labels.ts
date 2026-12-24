@@ -1,5 +1,5 @@
-import { translateDeckName } from './i18n/deck-names';
-import { translateText, type TranslationDictionary } from './i18n/text';
+import { translateDeckName } from './i18n/deck-names.ts';
+import { translateText, type TranslationDictionary } from './i18n/text.ts';
 
 interface CanvasTextMethods {
   fillText(text: string, x: number, y: number, maxWidth?: number): void;

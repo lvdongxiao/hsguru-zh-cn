@@ -1,19 +1,22 @@
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import process from 'node:process';
-import { context } from 'esbuild';
+import { build, context, type BuildOptions } from 'esbuild';
+import { resolveBuildVersion } from './build-version.ts';
 
 const isWatch = process.argv.includes('--watch');
-const outputDirectory = 'dist';
-const outputFile = `${outputDirectory}/hsguru-zh-cn.user.js`;
+const outputFile = 'dist/hsguru-zh-cn.user.js';
 const repository = process.env.GITHUB_REPOSITORY;
-const version = process.env.npm_package_version ?? '0.1.0';
+const version = resolveBuildVersion({
+  releaseTag: process.env.RELEASE_TAG,
+  ci: Boolean(process.env.CI),
+  watch: isWatch,
+});
 
 const metadata = [
   '// ==UserScript==',
   '// @name         HSGuru 中文助手',
   '// @namespace    https://github.com/lvdongxiao/hsguru-zh-cn',
   `// @version      ${version}`,
-  '// @description  为 HSGuru 网站提供简体中文界面',
+  '// @description  HSGuru 炉石传说汉化助手，提供简体中文界面、套牌名称翻译、简中卡图及环境数据图表翻译。',
   '// @author       lvdongxiao',
   '// @homepageURL  https://github.com/lvdongxiao/hsguru-zh-cn',
   '// @supportURL   https://github.com/lvdongxiao/hsguru-zh-cn/issues',
@@ -40,9 +43,7 @@ const metadata = [
   '',
 ].join('\n');
 
-await mkdir(outputDirectory, { recursive: true });
-
-const buildContext = await context({
+const options: BuildOptions = {
   entryPoints: ['src/index.ts'],
   outfile: outputFile,
   bundle: true,
@@ -54,25 +55,13 @@ const buildContext = await context({
   minify: false,
   sourcemap: isWatch ? 'inline' : false,
   banner: { js: metadata },
-  plugins: [
-    {
-      name: 'ensure-trailing-newline',
-      setup(build) {
-        build.onEnd(async (result) => {
-          if (result.errors.length > 0) return;
-          const contents = await readFile(outputFile, 'utf8');
-          await writeFile(outputFile, `${contents.trimEnd()}\n`);
-        });
-      },
-    },
-  ],
-});
+};
 
 if (isWatch) {
+  const buildContext = await context(options);
   await buildContext.watch();
   console.log(`Watching source files; output: ${outputFile}`);
 } else {
-  await buildContext.rebuild();
-  await buildContext.dispose();
+  await build(options);
   console.log(`Built ${outputFile}`);
 }

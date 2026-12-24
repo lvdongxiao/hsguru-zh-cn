@@ -16,14 +16,15 @@ jobs:
           fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: 26
           cache: npm
       - run: npm ci
       - run: npm run check
         env:
           GITHUB_REPOSITORY: ${{ github.repository }}
+          RELEASE_TAG: ${{ github.ref_name }}
       - name: Generate release notes
-        run: node scripts/generate-release-notes.mjs "$GITHUB_REF_NAME" "$RUNNER_TEMP/release-notes.md"
+        run: node scripts/generate-release-notes.ts "$GITHUB_REF_NAME" "$RUNNER_TEMP/release-notes.md"
         env:
           GITHUB_REPOSITORY: ${{ github.repository }}
       - name: Create or update GitHub Release

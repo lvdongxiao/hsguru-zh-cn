@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createTranslationResources } from '../src/i18n/resources';
+import { createTranslationResources } from '../src/i18n/resources.ts';
 
 test('creates a complete empty translation resource snapshot', () => {
   const resources = createTranslationResources({ Home: '首页' });

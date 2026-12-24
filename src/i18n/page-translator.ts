@@ -1,22 +1,24 @@
 import {
+  lookupCardByHref,
+  plainCardText,
   translateCardKeywords,
   translateCardLabelByHref,
   translateCardTextByHref,
-} from './card-text';
-import { splitDeckRunePrefix, translateDeckName } from './deck-names';
-import { classIconNames, matchFormLabels } from './dictionary';
+} from './card-text.ts';
+import { splitDeckRunePrefix, translateDeckName } from './deck-names.ts';
+import { classIconNames, matchFormLabels } from './dictionary.ts';
 import {
   translateDurationValue,
   translateFavoriteSearchDetail,
   translateTwitchChannelLabel,
-} from './dynamic-rules';
-import { createDeckRuneIcons, runeIconSelector } from './rune-icons';
+} from './dynamic-rules.ts';
+import { createDeckRuneIcons, runeIconSelector } from './rune-icons.ts';
 import {
   replacePreservingWhitespace,
   translateCountryOption,
   translateText,
   type TranslationDictionary,
-} from './text';
+} from './text.ts';
 
 const ignoredElementNames = new Set([
   'CODE',
@@ -36,7 +38,11 @@ export const translatableAttributes = [
 ] as const;
 
 type TranslatableAttribute = (typeof translatableAttributes)[number];
-type CardDetailField = 'name' | 'text' | 'flavor' | 'keywords';
+interface CardField {
+  element: Element;
+  kind: 'name' | 'text' | 'flavor' | 'keywords';
+  href: string;
+}
 
 const deckNameDropdownNames = new Set([
   'Archetype',
@@ -57,10 +63,24 @@ export interface TranslationResources {
   cardKeywordDictionary: TranslationDictionary;
 }
 
-function isStreamerName(element: Element): boolean {
+function isUserName(element: Element): boolean {
+  const href = element.closest('a[href]')?.getAttribute('href');
+  if (
+    href &&
+    /^(?:https:\/\/(?:www\.)?hsguru\.com)?\/(?:player|player-profile)\/[^/?#]+/.test(
+      href,
+    )
+  )
+    return true;
+  if (
+    window.location.pathname.startsWith('/player-profile/') &&
+    element.closest('main h1')
+  )
+    return true;
+
   return (
     /^\/streamer-decks\/?$/.test(window.location.pathname) &&
-    element.matches(
+    !!element.closest(
       'a.is-link[href*="twitch_id="], a[href*="twitch_id="] span.tw-truncate, a[href^="https://www.twitch.tv/"] > span:first-of-type',
     )
   );
@@ -101,9 +121,21 @@ function getCardHref(element: Element) {
   return element.closest('a[href*="/card/"]')?.getAttribute('href');
 }
 
-function getCardDetailField(element: Element): CardDetailField | undefined {
-  if (!/^\/card\/\d+/.test(window.location.pathname)) return undefined;
-  if (element.matches('main h1')) return 'name';
+// 卡牌链接本身也可能有 role="button"，只排除独立控件。
+const controlSelector = 'button, [role="button"]:not(a[href*="/card/"])';
+
+function getCardField(element: Element): CardField | undefined {
+  const name = element.closest('.card-name');
+  const href = window.location.pathname;
+  const isDetail = /^\/card\/\d+(?:\/|$)/.test(href);
+  if (!name && !isDetail) return undefined;
+  if (element.closest(controlSelector)) return undefined;
+  const link = name && getCardHref(name);
+  if (name && link) return { element: name, kind: 'name', href: link };
+
+  if (!isDetail) return undefined;
+  const heading = element.closest('main h1');
+  if (heading) return { element: heading, kind: 'name', href };
 
   const cell = element.closest('td');
   const row = cell?.parentElement;
@@ -111,10 +143,14 @@ function getCardDetailField(element: Element): CardDetailField | undefined {
   if (!cell || !cells || cells[1] !== cell) return undefined;
 
   const label = cells[0]?.textContent?.trim();
-  if (label === 'Name' || label === '名称') return 'name';
-  if (label === 'Text' || label === '卡牌文本') return 'text';
-  if (label === 'Flavor Text' || label === '趣味描述') return 'flavor';
-  if (label === 'Keywords' || label === '关键词') return 'keywords';
+  if (label === 'Name' || label === '名称')
+    return { element: cell, kind: 'name', href };
+  if (label === 'Text' || label === '卡牌文本')
+    return { element: cell, kind: 'text', href };
+  if (label === 'Flavor Text' || label === '趣味描述')
+    return { element: cell, kind: 'flavor', href };
+  if (label === 'Keywords' || label === '关键词')
+    return { element: cell, kind: 'keywords', href };
   return undefined;
 }
 
@@ -130,6 +166,19 @@ function getCountryCodeFromElement(element: Element): string | undefined {
   return countryLabel
     ?.getAttribute('for')
     ?.match(/^country\[([A-Z]{2})\]$/)?.[1];
+}
+
+function walkPage(root: Node, visit: (node: Text | Element) => void): void {
+  if (root instanceof Text || root instanceof Element) visit(root);
+  if (!(root instanceof Element || root instanceof Document)) return;
+  const walker = document.createTreeWalker(
+    root,
+    NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT,
+  );
+  let node: Node | null;
+  while ((node = walker.nextNode())) {
+    if (node instanceof Text || node instanceof Element) visit(node);
+  }
 }
 
 export class PageTranslator {
@@ -154,51 +203,26 @@ export class PageTranslator {
   }
 
   translate(root: Node): void {
-    if (root instanceof Text) {
-      this.#translateTextNode(root);
-      return;
+    if (root instanceof Element || root instanceof Document) {
+      this.#pruneRuneIcons(root);
+      if (root instanceof Element && root.closest(runeIconSelector)) return;
     }
-
-    if (!(root instanceof Element || root instanceof Document)) return;
-    this.#pruneRuneIcons(root);
-    if (root instanceof Element && root.closest(runeIconSelector)) return;
-    if (root instanceof Element) this.#translateElementAttributes(root);
-
-    const walker = document.createTreeWalker(
-      root,
-      NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT,
-    );
-
-    let current: Node | null;
-    while ((current = walker.nextNode())) {
-      if (current instanceof Text) this.#translateTextNode(current);
-      else if (current instanceof Element)
-        this.#translateElementAttributes(current);
-    }
+    walkPage(root, (node) => {
+      if (node instanceof Text) this.#translateTextNode(node);
+      else this.#translateElementAttributes(node);
+    });
   }
 
   restore(root: Node): void {
-    if (root instanceof Text) {
-      this.#restoreTextNode(root);
-      return;
+    if (root instanceof Element || root instanceof Document) {
+      // 先移除装饰，保留原 Text 节点供下方遍历恢复。
+      for (const icons of root.querySelectorAll(runeIconSelector))
+        icons.remove();
     }
-
-    if (!(root instanceof Element || root instanceof Document)) return;
-    // 先移除装饰，保留原 Text 节点供下方遍历恢复。
-    for (const icons of root.querySelectorAll(runeIconSelector)) icons.remove();
-    if (root instanceof Element) this.#restoreElementAttributes(root);
-
-    const walker = document.createTreeWalker(
-      root,
-      NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT,
-    );
-
-    let current: Node | null;
-    while ((current = walker.nextNode())) {
-      if (current instanceof Text) this.#restoreTextNode(current);
-      else if (current instanceof Element)
-        this.#restoreElementAttributes(current);
-    }
+    walkPage(root, (node) => {
+      if (node instanceof Text) this.#restoreTextNode(node);
+      else this.#restoreElementAttributes(node);
+    });
   }
 
   #translateTextNode(node: Text): void {
@@ -207,7 +231,6 @@ export class PageTranslator {
       !parent ||
       ignoredElementNames.has(parent.tagName) ||
       parent.matches('select[name="default_sheet_id"] option') ||
-      isStreamerName(parent) ||
       parent.closest(runeIconSelector)
     )
       return;
@@ -223,44 +246,88 @@ export class PageTranslator {
 
     this.#removeRuneIcons(node);
     const label = original.trim();
-    if (!label) return;
+    if (!label || isUserName(parent)) return;
 
     // 卡牌字段可能与界面文案重名。资源就绪前保留原文，避免记录错误的界面译文。
-    const field = getCardDetailField(parent);
-    const href = parent.matches('.card-name') ? getCardHref(parent) : undefined;
+    const field = getCardField(parent);
+    if (field) {
+      this.#translateCardField(field, node);
+      return;
+    }
+    const translated = this.#translateDeckText(
+      node,
+      parent,
+      original,
+      this.#translateLabel(parent, original, label),
+    );
+    this.#setTranslation(node, original, translated);
+  }
+
+  #setTranslation(node: Text, original: string, translated: string): void {
+    if (translated === original) this.#translatedText.delete(node);
+    else this.#translatedText.set(node, { original, translated });
+    if (node.data !== translated) node.data = translated;
+  }
+
+  #translateCardField({ element, kind, href }: CardField, node: Text): void {
     const resources = this.#resources;
-    let translated: string;
-    if (href || field === 'name') {
-      translated = translateCardTextByHref(
-        original,
-        href ?? window.location.pathname,
-        resources.cardNamesByDbfId,
-      );
-    } else if (field === 'keywords') {
-      translated = translateCardKeywords(
-        original,
-        resources.cardKeywordDictionary,
-      );
-    } else if (field) {
-      translated = translateCardTextByHref(
-        original,
-        window.location.pathname,
-        field === 'text'
-          ? resources.cardTextsByDbfId
-          : resources.cardFlavorsByDbfId,
-      );
-    } else {
-      translated = this.#translateDeckText(
+    if (kind === 'keywords') {
+      this.#setTranslation(
         node,
-        parent,
-        original,
-        this.#translateLabel(parent, original, label),
+        node.data,
+        translateCardKeywords(node.data, resources.cardKeywordDictionary),
       );
+      return;
+    }
+    const values = {
+      name: resources.cardNamesByDbfId,
+      text: resources.cardTextsByDbfId,
+      flavor: resources.cardFlavorsByDbfId,
+    }[kind];
+    const value = lookupCardByHref(href, values);
+    if (!value) return;
+    const localized = kind === 'name' ? value : plainCardText(value);
+    if (!localized) return;
+    if (element.firstChild === node && element.lastChild === node) {
+      this.#setTranslation(
+        node,
+        node.data,
+        replacePreservingWhitespace(node.data, localized),
+      );
+      return;
     }
 
-    if (translated === original) return;
-    this.#translatedText.set(node, { original, translated });
-    node.data = translated;
+    // 一个字段只有一份完整译文。保留粗体等标签中的原节点，并排除同级按钮等独立控件。
+    const parts: { node: Text; original: string }[] = [];
+    walkPage(element, (part) => {
+      if (!(part instanceof Text)) return;
+      const parent = part.parentElement;
+      if (
+        !parent ||
+        ignoredElementNames.has(parent.tagName) ||
+        isUserName(parent) ||
+        getCardField(parent)?.element !== element
+      )
+        return;
+      const previous = this.#translatedText.get(part);
+      const original =
+        previous?.translated === part.data ? previous.original : part.data;
+      parts.push({ node: part, original });
+    });
+    const source = parts.map((part) => part.original).join('');
+    const translated = replacePreservingWhitespace(source, localized);
+    if (translated === source) return;
+    const target =
+      parts.find(
+        (part) => part.node.parentElement === element && part.original.trim(),
+      ) ?? parts.find((part) => part.original.trim());
+    for (const part of parts) {
+      this.#setTranslation(
+        part.node,
+        part.original,
+        part === target ? translated : '',
+      );
+    }
   }
 
   #translateLabel(parent: Element, original: string, label: string): string {
@@ -409,6 +476,15 @@ export class PageTranslator {
       return '昵称#1234';
     }
 
+    if (
+      (attribute === 'alt' ||
+        attribute === 'title' ||
+        attribute === 'aria-label') &&
+      isUserName(element)
+    ) {
+      return value;
+    }
+
     const resources = this.#resources;
     if (attribute === 'alt') {
       if (
@@ -423,34 +499,33 @@ export class PageTranslator {
         return translateCardTextByHref(value, href, resources.cardNamesByDbfId);
     }
 
-    const translated = translateText(value, resources.dictionary);
-    if (
-      translated !== value ||
-      (attribute !== 'title' && attribute !== 'aria-label')
-    ) {
-      return translated;
+    if (attribute === 'title' || attribute === 'aria-label') {
+      const href = getCardHref(element);
+      if (href && !element.closest(controlSelector)) {
+        return translateCardLabelByHref(
+          value,
+          href,
+          resources.cardNamesByDbfId,
+          resources.dictionary,
+          resources.cardDictionary,
+        );
+      }
+      if (
+        attribute === 'aria-label' &&
+        element.matches('a[href^="https://www.twitch.tv/"]')
+      ) {
+        const channel = translateTwitchChannelLabel(value);
+        if (channel !== value) return channel;
+      }
     }
-    if (
-      attribute === 'aria-label' &&
-      element.matches('a[href^="https://www.twitch.tv/"]')
-    ) {
-      return translateTwitchChannelLabel(value);
-    }
-    const href = getCardHref(element);
-    if (!href) return value;
-    return translateCardLabelByHref(
-      value,
-      href,
-      resources.cardNamesByDbfId,
-      resources.dictionary,
-      resources.cardDictionary,
-    );
+    return translateText(value, resources.dictionary);
   }
 
   #restoreElementAttributes(element: Element): void {
     const translations = this.#translatedAttributes.get(element);
     if (!translations) return;
 
+    this.#translatedAttributes.delete(element);
     for (const [attribute, translation] of translations) {
       if (element.getAttribute(attribute) === translation.translated) {
         element.setAttribute(attribute, translation.original);

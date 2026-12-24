@@ -1,13 +1,14 @@
 import assert from 'node:assert/strict';
 import test, { type TestContext } from 'node:test';
+import { setImmediate as settle } from 'node:timers/promises';
 import { parseHTML } from 'linkedom';
-import { PageTranslator } from '../src/i18n/page-translator';
-import { installHsguruZhCn } from '../src/runtime';
+import { PageTranslator } from '../src/i18n/page-translator.ts';
+import { installHsguruZhCn } from '../src/runtime.ts';
 import {
   createCardCache,
   installTestGlobals,
   setupCardStorage,
-} from './helpers/card-localization';
+} from './helpers/card-localization.ts';
 
 function setupRuntime(t: TestContext, cache?: unknown, path = '/') {
   const storage = setupCardStorage(t, cache);
@@ -24,6 +25,7 @@ function setupRuntime(t: TestContext, cache?: unknown, path = '/') {
     navigator: {},
     requestAnimationFrame: () => 0,
     setTimeout: () => 0,
+    clearTimeout: () => {},
   };
   Object.defineProperty(document, 'readyState', { value: 'complete' });
   installTestGlobals(t, {
@@ -73,9 +75,6 @@ function setupRuntime(t: TestContext, cache?: unknown, path = '/') {
   };
 }
 
-// 等待受控请求触发的 Promise 链和菜单处理完成，不依赖实际网络或计时器。
-const settle = () => new Promise<void>((resolve) => setImmediate(resolve));
-
 test('observes individual attribute changes and restores the latest site values', async (t) => {
   const runtime = setupRuntime(t, createCardCache(), '/profile/settings');
   const { document } = runtime;
@@ -110,6 +109,97 @@ test('observes individual attribute changes and restores the latest site values'
   assert.equal(input.title, 'Decks');
   assert.equal(image.alt, 'Example Card');
   assert.equal(image.src, '/new-card.png');
+});
+
+test('reused card links update names, attributes, images and sibling previews when only the id changes', async (t) => {
+  const cache = createCardCache();
+  cache.namesByDbfId.push(['2', '第二张']);
+  cache.renderIdsByDbfId.push(['2', 'CARD_2']);
+  const runtime = setupRuntime(t, cache, '/decks');
+  const { document } = runtime;
+  const link = document.querySelector('a')!;
+  link.title = 'Example Card';
+  link.setAttribute('aria-label', '2x Example Card');
+  const image = document.createElement('img');
+  image.src = 'original.png';
+  image.alt = 'Example Card';
+  link.append(image);
+  const preview = document.createElement('div');
+  preview.id = 'compact-card-preview-1';
+  preview.style.backgroundImage = 'url("original.png")';
+  link.after(preview);
+  await settle();
+  assert.equal(runtime.name(), '缓存译名');
+  assert.match(image.src, /CARD_1/);
+  link.setAttribute('href', '/card/2');
+  await settle();
+  assert.equal(runtime.name(), '第二张');
+  assert.equal(link.title, '第二张');
+  assert.equal(link.getAttribute('aria-label'), '2x 第二张');
+  assert.equal(image.alt, '第二张');
+  assert.match(image.src, /CARD_2/);
+  assert.match(preview.style.backgroundImage, /CARD_2/);
+  link.setAttribute('href', '/card/999');
+  await settle();
+  assert.equal(runtime.name(), 'Example Card');
+  assert.equal(link.title, 'Example Card');
+  assert.equal(image.src, 'original.png');
+  assert.equal(preview.style.backgroundImage, 'url("original.png")');
+  link.setAttribute('href', '/card/1');
+  await settle();
+  link.setAttribute('href', '/other');
+  await settle();
+  assert.equal(image.src, 'original.png');
+  assert.equal(preview.style.backgroundImage, 'url("original.png")');
+  runtime.clickMenu('切换为英文');
+  assert.equal(image.alt, 'Example Card');
+  assert.equal(link.getAttribute('aria-label'), '2x Example Card');
+});
+
+test('reused card detail fields follow navigation and fall back to the original for missing data', async (t) => {
+  const cache = createCardCache();
+  cache.namesByDbfId.push(['2', '第二张']);
+  cache.textsByDbfId.push(['2', '<b>战吼：</b>抽一张牌。']);
+  const runtime = setupRuntime(t, cache, '/card/1');
+  const main = runtime.document.querySelector('main')!;
+  main.innerHTML =
+    '<h1>Example Card</h1><table><tr><td>Text</td><td>Original text</td></tr></table>';
+  const title = main.querySelector('h1')!;
+  const cell = main.querySelector('td:last-child')!;
+  await settle();
+  assert.equal(title.textContent, '缓存译名');
+  assert.equal(cell.textContent, '缓存文本');
+  window.location.pathname = '/card/2';
+  main.setAttribute('title', 'Decks');
+  await settle();
+  assert.equal(title.textContent, '第二张');
+  assert.equal(cell.textContent, '战吼：抽一张牌。');
+  window.location.pathname = '/card/999';
+  main.removeAttribute('title');
+  await settle();
+  assert.equal(title.textContent, 'Example Card');
+  assert.equal(cell.textContent, 'Original text');
+});
+
+test('handles card_id changes without requiring a new image node or src', async (t) => {
+  const cache = createCardCache();
+  cache.renderIdsByDbfId.push(['2', 'CARD_2']);
+  const runtime = setupRuntime(t, cache, '/card/1');
+  const { document } = runtime;
+  const host = document.createElement('div');
+  host.setAttribute('card_id', '1');
+  const image = document.createElement('img');
+  image.src = 'original.png';
+  host.append(image);
+  document.body.append(host);
+  await settle();
+  assert.match(image.src, /CARD_1/);
+  host.setAttribute('card_id', '2');
+  await settle();
+  assert.match(image.src, /CARD_2/);
+  host.removeAttribute('card_id');
+  await settle();
+  assert.equal(image.src, 'original.png');
 });
 
 test('shows the active local download date across cache reads, refreshes and language changes', async (t) => {
@@ -206,6 +296,49 @@ test('a failed shared startup update preserves cached text and allows a later me
   assert.equal(runtime.name(), '新译名');
   assert.equal(runtime.notice(), '卡牌翻译数据已更新（1 张）');
   assert.equal(runtime.applyResources.mock.callCount(), 2);
+});
+
+test('a failed refresh keeps newer in-memory data when the previous cache write failed', async (t) => {
+  const runtime = setupRuntime(t, createCardCache());
+  await settle();
+  runtime.failCacheWrites();
+  runtime.clickMenu('更新卡牌翻译数据');
+  runtime.completeNetwork();
+  await settle();
+  assert.equal(runtime.name(), '新译名');
+  runtime.clickMenu('更新卡牌翻译数据');
+  runtime.failNetwork(2);
+  await settle();
+  assert.equal(runtime.name(), '新译名');
+  assert.equal(runtime.notice(), '更新失败，已保留当前卡牌翻译');
+  assert.equal(runtime.applyResources.mock.callCount(), 2);
+});
+
+test('disabling translation clears copy feedback even with pending pointer events', async (t) => {
+  const runtime = setupRuntime(t, createCardCache());
+  const { document } = runtime;
+  const button = document.createElement('button');
+  button.setAttribute('aria-label', 'Copy');
+  button.setAttribute('data-balloon-pos', 'up');
+  button.setAttribute(
+    'data-clipboard-text',
+    '### BUU Egg DK\n' + 'A'.repeat(50),
+  );
+  document.body.append(button);
+  await settle();
+  const frames: FrameRequestCallback[] = [];
+  window.requestAnimationFrame = (callback) => frames.push(callback);
+  const { Event } = document.defaultView!;
+  button.dispatchEvent(new Event('click', { bubbles: true }));
+  assert.equal(button.getAttribute('aria-label'), '已复制');
+  button.dispatchEvent(new Event('pointerleave'));
+  runtime.clickMenu('切换为英文');
+  button.dispatchEvent(new Event('pointerleave'));
+  for (const frame of frames) frame(0);
+  await settle();
+  assert.equal(button.getAttribute('aria-label'), 'Copy');
+  assert.equal(button.getAttribute('data-balloon-pos'), 'up');
+  assert.equal(document.querySelector('[data-hsguru-zh-copy-feedback]'), null);
 });
 
 test('deck emblems load on direct detail visits and ignore unrelated routes', async (t) => {

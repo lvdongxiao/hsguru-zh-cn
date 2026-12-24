@@ -1,4 +1,4 @@
-import { translateDeckNameWithoutRunes } from './i18n/deck-names';
+import { translateDeckNameWithoutRunes } from './i18n/deck-names.ts';
 
 interface ClipboardWriter {
   writeText(text: string): Promise<void>;
@@ -6,12 +6,11 @@ interface ClipboardWriter {
 
 type ClipboardSetter = (text: string) => void;
 
-const deckMarkerPattern =
-  /^(?:# (?:Class|Format):|[A-Za-z0-9+/]{40,}={0,2})\r?$/m;
+const deckCodePattern = /^[A-Za-z0-9+/]{40,}={0,2}$/gm;
 
 /** 只翻译炉石套牌文本中以 ### 开头的套牌名。 */
 export function translateCopiedDeckText(source: string): string {
-  if (!deckMarkerPattern.test(source)) return source;
+  if (source.match(deckCodePattern)?.length !== 1) return source;
 
   return source.replace(
     /^(\uFEFF?[ \t]*###[ \t]+)(.*?)([ \t]*)(\r?)$/m,
@@ -38,36 +37,20 @@ function extractDeckCode(heading: Element): string | undefined {
   const matches: string[] = [];
   let node: Node | null;
   while ((node = walker.nextNode())) {
-    matches.push(
-      ...(node.textContent?.match(/[A-Za-z0-9+/]{40,}={0,2}/g) ?? []),
-    );
+    matches.push(...(node.textContent?.trim().match(deckCodePattern) ?? []));
   }
-  return matches.sort((a, b) => b.length - a.length)[0];
+  return matches.length === 1 ? matches[0] : undefined;
 }
 
 function findDeckHeading(trigger: HTMLElement): Element | undefined {
-  let ancestor = trigger.parentElement;
-  while (ancestor && ancestor !== document.body) {
-    const headings = [...ancestor.querySelectorAll('h2')].filter((heading) =>
-      Boolean(extractDeckCode(heading)),
-    );
-    if (headings.length === 1) return headings[0];
-    if (headings.length > 1) break;
-    ancestor = ancestor.parentElement;
-  }
-
-  const triggerRect = trigger.getBoundingClientRect();
-  return [...document.querySelectorAll('main h2')]
-    .filter((heading) => Boolean(extractDeckCode(heading)))
-    .sort((a, b) => {
-      const distanceA = Math.abs(
-        a.getBoundingClientRect().top - triggerRect.top,
-      );
-      const distanceB = Math.abs(
-        b.getBoundingClientRect().top - triggerRect.top,
-      );
-      return distanceA - distanceB;
-    })[0];
+  const heading = trigger.closest('h2');
+  if (heading) return heading;
+  // 有多个标题时交给网站处理。
+  const container = trigger.closest('.decklist-info, tr');
+  const headings = container
+    ? container.querySelectorAll('h2')
+    : trigger.parentElement?.querySelectorAll(':scope > h2');
+  return headings?.length === 1 ? headings[0] : undefined;
 }
 
 function getDeckUrl(heading: Element): string | undefined {
@@ -79,36 +62,33 @@ function getDeckUrl(heading: Element): string | undefined {
   return `${candidate.origin}${candidate.pathname}`;
 }
 
-function showCopiedFeedback(button: HTMLElement): void {
-  document.querySelector('[data-hsguru-zh-copy-feedback]')?.remove();
-
-  const originalLabel =
-    button.dataset.hsguruZhOriginalCopyLabel ??
-    button.getAttribute('aria-label') ??
-    '';
-  const originalBalloonPosition =
-    button.dataset.hsguruZhOriginalBalloonPosition ??
-    button.getAttribute('data-balloon-pos') ??
-    '';
-  button.dataset.hsguruZhCopyButton = '';
-  button.dataset.hsguruZhOriginalCopyLabel = originalLabel;
-  button.dataset.hsguruZhOriginalBalloonPosition = originalBalloonPosition;
+function showCopiedFeedback(
+  button: HTMLElement,
+  onFinish: () => void,
+): () => void {
+  const originalLabel = button.getAttribute('aria-label');
+  const originalBalloonPosition = button.getAttribute('data-balloon-pos');
+  let restored = false;
   // HSGuru 会用 aria-label 生成悬停提示。复制后暂时隐藏气泡，
   // 等鼠标离开再恢复，避免“复制”气泡一直停留。
   button.setAttribute('aria-label', '已复制');
   button.removeAttribute('data-balloon-pos');
 
   const restoreLabel = () => {
-    if (originalLabel) button.setAttribute('aria-label', originalLabel);
-    else button.removeAttribute('aria-label');
-    if (originalBalloonPosition) {
-      button.setAttribute('data-balloon-pos', originalBalloonPosition);
-    } else {
-      button.removeAttribute('data-balloon-pos');
+    if (restored) return;
+    restored = true;
+    button.removeEventListener('pointerleave', restoreAfterPointerExit);
+    if (button.getAttribute('aria-label') === '已复制') {
+      if (originalLabel === null) button.removeAttribute('aria-label');
+      else button.setAttribute('aria-label', originalLabel);
     }
-    delete button.dataset.hsguruZhCopyButton;
-    delete button.dataset.hsguruZhOriginalCopyLabel;
-    delete button.dataset.hsguruZhOriginalBalloonPosition;
+    if (
+      originalBalloonPosition !== null &&
+      !button.hasAttribute('data-balloon-pos')
+    ) {
+      button.setAttribute('data-balloon-pos', originalBalloonPosition);
+    }
+    if (!badge.isConnected) onFinish();
   };
   const restoreAfterPointerExit = () => {
     // HSGuru 的气泡同时响应 hover 和 focus。先清除点击留下的焦点，
@@ -152,74 +132,90 @@ function showCopiedFeedback(button: HTMLElement): void {
     badge.style.opacity = '1';
   });
 
-  window.setTimeout(() => {
+  const timer = window.setTimeout(() => {
     badge.style.opacity = '0';
-    if (!button.matches(':hover')) restoreAfterPointerExit();
-    window.setTimeout(() => badge.remove(), 140);
+    if (!restored && !button.matches(':hover')) restoreAfterPointerExit();
+    window.setTimeout(() => {
+      badge.remove();
+      if (restored) onFinish();
+    }, 140);
   }, 1200);
+
+  return () => {
+    window.clearTimeout(timer);
+    restoreLabel();
+    badge.remove();
+  };
 }
 
 /** 直接接管 HSGuru 的套牌复制按钮，避免站点的英文写入覆盖翻译结果。 */
 export function installDeckCopyButtonTranslation(
   isEnabled: () => boolean,
   setClipboard: ClipboardSetter,
-): void {
+): () => void {
+  let feedback: { button: HTMLElement; clear: () => void } | undefined;
+
+  function copy(event: Event, button: HTMLElement, text: string): void {
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    setClipboard(text);
+    feedback?.clear();
+    const clear = showCopiedFeedback(button, () => {
+      if (feedback?.clear === clear) feedback = undefined;
+    });
+    feedback = { button, clear };
+  }
+
   document.addEventListener(
     'click',
     (event) => {
       if (!isEnabled() || !(event.target instanceof Element)) return;
+      if (event.target.closest('[data-clipboard-target]')) return;
 
-      // 牌组查看器动态添加的套牌使用 ClipboardJS，并把完整套牌文本
-      // 放在 data-clipboard-text 中。它不会调用 navigator.clipboard，
-      // 因此要在 ClipboardJS 响应点击前直接接管。
+      // 牌组查看器通过 ClipboardJS 提供完整套牌文本。
       const clipboardTrigger = event.target.closest<HTMLElement>(
         '[data-clipboard-text]',
       );
-      const clipboardText = clipboardTrigger?.getAttribute(
-        'data-clipboard-text',
-      );
-      if (clipboardTrigger && clipboardText) {
+      if (clipboardTrigger) {
+        const clipboardText =
+          clipboardTrigger.getAttribute('data-clipboard-text') ?? '';
         const translated = translateCopiedDeckText(clipboardText);
-        if (translated !== clipboardText) {
-          event.preventDefault();
-          event.stopImmediatePropagation();
-          setClipboard(translated);
-          showCopiedFeedback(clipboardTrigger);
-          return;
-        }
+        if (translated !== clipboardText)
+          copy(event, clipboardTrigger, translated);
+        return;
       }
 
       const button = event.target.closest<HTMLButtonElement>('button');
       if (!button) return;
-      const label = button.getAttribute('aria-label')?.trim();
-      const text = button.textContent?.trim();
-      if (
-        !button.hasAttribute('data-hsguru-zh-copy-button') &&
-        label !== 'Copy' &&
-        label !== '复制' &&
-        text !== 'Copy' &&
-        text !== '复制'
-      ) {
+      const label =
+        button.getAttribute('aria-label')?.trim() || button.textContent?.trim();
+      if (button !== feedback?.button && label !== 'Copy' && label !== '复制')
         return;
-      }
 
       const heading = findDeckHeading(button);
+      if (!heading) return;
       const deckName = heading
-        ?.querySelector<HTMLAnchorElement>(
+        .querySelector<HTMLAnchorElement>(
           'a[href*="/deck/"], a[href*="/archetype/"]',
         )
         ?.textContent?.trim();
-      const deckCode = heading ? extractDeckCode(heading) : undefined;
-      const deckUrl = heading ? getDeckUrl(heading) : undefined;
+      const deckCode = extractDeckCode(heading);
+      const deckUrl = getDeckUrl(heading);
       if (!deckName || !deckCode || !deckUrl) return;
 
-      event.preventDefault();
-      event.stopImmediatePropagation();
-      setClipboard(createHsguruDeckCopyText(deckName, deckCode, deckUrl));
-      showCopiedFeedback(button);
+      copy(
+        event,
+        button,
+        createHsguruDeckCopyText(deckName, deckCode, deckUrl),
+      );
     },
     { capture: true },
   );
+
+  return () => {
+    feedback?.clear();
+    feedback = undefined;
+  };
 }
 
 /** 包装网页剪贴板写入，让 HSGuru 原有的复制按钮继续工作。 */

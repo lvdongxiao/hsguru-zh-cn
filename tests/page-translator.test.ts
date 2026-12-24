@@ -1,14 +1,14 @@
 import assert from 'node:assert/strict';
 import test, { type TestContext } from 'node:test';
 import { parseHTML } from 'linkedom';
-import { installDeckCopyButtonTranslation } from '../src/clipboard';
-import { runeImages } from '../src/data/rune-images';
-import { dictionary } from '../src/i18n/dictionary';
-import { PageTranslator } from '../src/i18n/page-translator';
-import { createTranslationResources } from '../src/i18n/resources';
-import { describeDeckRunes, runeIconSelector } from '../src/i18n/rune-icons';
-import { installTestGlobals } from './helpers/card-localization';
-import { assertTransparentWebpIcons } from './helpers/webp';
+import { installDeckCopyButtonTranslation } from '../src/clipboard.ts';
+import { runeImages } from '../src/data/rune-images.ts';
+import { dictionary } from '../src/i18n/dictionary.ts';
+import { PageTranslator } from '../src/i18n/page-translator.ts';
+import { createTranslationResources } from '../src/i18n/resources.ts';
+import { describeDeckRunes, runeIconSelector } from '../src/i18n/rune-icons.ts';
+import { installTestGlobals } from './helpers/card-localization.ts';
+import { assertTransparentWebpIcons } from './helpers/webp.ts';
 
 function setupDOM(t: TestContext, markup: string, path = '/decks') {
   const dom = parseHTML(`<html><body>${markup}</body></html>`);
@@ -19,6 +19,7 @@ function setupDOM(t: TestContext, markup: string, path = '/decks') {
       location: new URL(path, 'https://www.hsguru.com'),
       requestAnimationFrame: () => 0,
       setTimeout: () => 0,
+      clearTimeout: () => {},
     },
     Element: dom.window.Element,
     Text: dom.window.Text,
@@ -89,6 +90,57 @@ test('keeps match labels local and translates the changing summary without alter
   translator.restore(root);
   assert.equal(invite.placeholder, 'Name#1234');
   assert.equal(summary.firstElementChild!.textContent, 'Decks');
+});
+
+test('keeps player and streamer names distinct from identical UI labels', (t) => {
+  const { document, translator } = setupDOM(
+    t,
+    `<main>
+    <h1><span>Hunter</span>#1234</h1>
+    <a href="/player/123" title="Hunter"><span>Hunter</span></a>
+    <a href="/player-profile/Live%231234">Live</a>
+    <a href="/streamer-decks?twitch_id=12" class="is-link"><b>Live</b></a>
+    <label>Hunter</label></main>`,
+    '/player-profile/Hunter%231234',
+  );
+  translator.translate(document);
+  assert.equal(document.querySelector('h1')!.textContent, 'Hunter#1234');
+  const [player, profile, streamer] = document.querySelectorAll('a');
+  assert.equal(player.textContent, 'Hunter');
+  assert.equal(player.title, 'Hunter');
+  assert.equal(profile.textContent, 'Live');
+  assert.equal(document.querySelector('label')!.textContent, '猎人');
+  translator.restore(document);
+  window.location.pathname = '/streamer-decks';
+  translator.translate(document);
+  assert.equal(streamer.textContent, 'Live');
+});
+
+test('protects avatar names and accessible player labels without hiding class labels', (t) => {
+  const { document, translator } = setupDOM(
+    t,
+    `<main>
+    <a href="/player/123" aria-label="Hunter" title="Hunter"><img alt="Hunter" title="Hunter"></a>
+    <a href="/player-profile/Live%231234" aria-label="Live" title="Live"><img alt="Live"><span>Live</span><small>#1234</small></a>
+    <span title="Hunter">Hunter</span></main>`,
+  );
+  const original = document.body.innerHTML;
+  translator.translate(document);
+  const [player, profile] = document.querySelectorAll('a');
+  assert.equal(player.getAttribute('aria-label'), 'Hunter');
+  assert.equal(player.title, 'Hunter');
+  assert.equal(player.querySelector('img')!.alt, 'Hunter');
+  assert.equal(player.querySelector('img')!.title, 'Hunter');
+  assert.equal(profile.getAttribute('aria-label'), 'Live');
+  assert.equal(profile.title, 'Live');
+  assert.equal(profile.textContent, 'Live#1234');
+  assert.equal(profile.querySelector('img')!.alt, 'Live');
+  assert.equal(
+    document.querySelector('main > span')!.getAttribute('title'),
+    '猎人',
+  );
+  translator.restore(document);
+  assert.equal(document.body.innerHTML, original);
 });
 
 test('translates league filters without changing the BattleTag or option value', (t) => {
@@ -279,6 +331,107 @@ test('resolves card names independently of game modes after card data arrives', 
   assert.equal(card.title, '绝命乱斗（法术）');
   translator.restore(root);
   assert.equal(root.innerHTML, original);
+});
+
+test('translates nested card fields and bare labels once after loading and restores each node', (t) => {
+  const { document, translator } = setupDOM(
+    t,
+    `<main>
+    <h1><span>Brawl</span><button phx-click="copy">Copy</button></h1>
+    <a href="/card/75" title="Brawl" aria-label=" Brawl "><span class="card-name"><b>Brawl</b></span></a>
+    <table><tr><td>Text</td><td> <b>Draw</b> a card. </td></tr></table>
+  </main>`,
+    '/card/75',
+  );
+  const root = document.querySelector('main')!;
+  const original = root.innerHTML;
+  const card = root.querySelector('a')!;
+  const cell = root.querySelector('td:last-child')!;
+  const bold = cell.querySelector('b')!;
+  translator.translate(root);
+  assert.equal(root.querySelector('h1 span')!.textContent, 'Brawl');
+  assert.equal(root.querySelector('button')!.textContent, '复制');
+  assert.equal(card.textContent, 'Brawl');
+  assert.equal(card.title, 'Brawl');
+  assert.equal(card.getAttribute('aria-label'), ' Brawl ');
+  assert.equal(cell.textContent, ' Draw a card. ');
+  translator.replaceResources({
+    ...createTranslationResources(dictionary),
+    cardDictionary: { Brawl: '绝命乱斗' },
+    cardNamesByDbfId: { '75': '绝命乱斗' },
+    cardTextsByDbfId: { '75': '抽一张牌。' },
+  });
+  translator.translate(root);
+  translator.translate(root);
+  assert.equal(root.querySelector('h1 span')!.textContent, '绝命乱斗');
+  assert.equal(root.querySelector('button')!.textContent, '复制');
+  assert.equal(root.querySelector('button')!.getAttribute('phx-click'), 'copy');
+  assert.equal(card.textContent, '绝命乱斗');
+  assert.equal(card.title, '绝命乱斗');
+  assert.equal(card.getAttribute('aria-label'), ' 绝命乱斗 ');
+  assert.equal(cell.textContent, ' 抽一张牌。 ');
+  translator.restore(root);
+  assert.equal(cell.querySelector('b'), bold);
+  assert.equal(root.innerHTML, original);
+});
+
+test('card links acting as buttons keep card semantics while nested controls translate normally', (t) => {
+  const { document, translator } = setupDOM(
+    t,
+    `<main>
+    <a href="/card/75" role="button" title="Brawl" aria-label="2x Brawl" phx-click="preview">
+      <span class="card-name"><b>Brawl</b></span><span role="button" title="Copy">Copy</span>
+    </a><button>Brawl</button></main>`,
+  );
+  const original = document.body.innerHTML;
+  const card = document.querySelector('a')!;
+  const name = card.querySelector('b')!;
+  translator.translate(document);
+  assert.equal(name.textContent, 'Brawl');
+  assert.equal(card.title, 'Brawl');
+  assert.equal(document.querySelector('button')!.textContent, '乱斗模式');
+  translator.replaceResources({
+    ...createTranslationResources(dictionary),
+    cardDictionary: { Brawl: '绝命乱斗' },
+    cardNamesByDbfId: { '75': '绝命乱斗' },
+  });
+  translator.translate(document);
+  assert.equal(name.textContent, '绝命乱斗');
+  assert.equal(card.title, '绝命乱斗');
+  assert.equal(card.getAttribute('aria-label'), '2x 绝命乱斗');
+  assert.equal(card.getAttribute('phx-click'), 'preview');
+  assert.equal(
+    card.querySelector<HTMLElement>('[role="button"]')!.title,
+    '复制',
+  );
+  translator.restore(document);
+  assert.equal(document.body.innerHTML, original);
+});
+
+test('shows formatted card data as plain text and restores original markup', (t) => {
+  const { document, translator } = setupDOM(
+    t,
+    `<main><table>
+  <tr><td>Text</td><td> <b>Battlecry:</b> Draw a card. </td></tr>
+  <tr><td>Flavor Text</td><td>Flavor</td></tr>
+  </table></main>`,
+    '/card/1',
+  );
+  const original = document.body.innerHTML;
+  translator.replaceResources({
+    ...createTranslationResources(dictionary),
+    cardTextsByDbfId: {
+      '1': '<b>战吼：</b>抽一张牌。<br/>若 1 < 2，<i>再抽一张。</i>',
+    },
+    cardFlavorsByDbfId: { '1': '<i>趣味描述</i>' },
+  });
+  translator.translate(document);
+  const [text, flavor] = document.querySelectorAll('td:last-child');
+  assert.equal(text.textContent, ' 战吼：抽一张牌。\n若 1 < 2，再抽一张。 ');
+  assert.equal(flavor.textContent, '趣味描述');
+  assert.equal(document.querySelector('i'), null);
+  translator.restore(document);
+  assert.equal(document.body.innerHTML, original);
 });
 
 test('keeps card detail values separate from matching UI labels while data loads', (t) => {
@@ -752,6 +905,102 @@ test('handles new, changed, removed and site-replaced rune titles', (t) => {
   added.lastChild!.remove();
   translator.translate(added);
   assert.equal(added.childNodes.length, 0);
+});
+
+test('leaves explicit clipboard content alone even beside a copyable deck', (t) => {
+  const { document, Event } = setupDOM(
+    t,
+    `<main><button aria-label="Copy"></button>
+    <h2><a href="/deck/123">Face Hunter</a><span>${'A'.repeat(50)}</span></h2></main>`,
+  );
+  const button = document.querySelector('button')!;
+  const writes: string[] = [];
+  installDeckCopyButtonTranslation(
+    () => true,
+    (text) => writes.push(text),
+  );
+  for (const value of [
+    'https://www.hsguru.com/deck/456',
+    '',
+    '### 猎人\n# Class: Hunter',
+  ]) {
+    button.setAttribute('data-clipboard-text', value);
+    assert.ok(
+      button.dispatchEvent(
+        new Event('click', { bubbles: true, cancelable: true }),
+      ),
+    );
+  }
+  assert.deepEqual(writes, []);
+});
+
+test('does not take over separate copy buttons or explicit ClipboardJS targets', (t) => {
+  const { document, Event } = setupDOM(
+    t,
+    `<main>
+    <section class="decklist-info"><h2><a href="/deck/123">Face Hunter</a><span>${'A'.repeat(50)}</span></h2>
+    <button data-clipboard-target="#link" aria-label="Copy"></button>
+    <button aria-label="Copy link">Copy</button></section>
+    <aside><input id="link" value="https://example.com"><button>Copy</button></aside>
+  </main>`,
+  );
+  const writes: string[] = [];
+  installDeckCopyButtonTranslation(
+    () => true,
+    (text) => writes.push(text),
+  );
+  for (const button of document.querySelectorAll('button')) {
+    assert.ok(
+      button.dispatchEvent(
+        new Event('click', { bubbles: true, cancelable: true }),
+      ),
+    );
+  }
+  assert.deepEqual(writes, []);
+});
+
+test('uses the title in the clicked grid entry and skips ambiguous copy targets', (t) => {
+  const entry = (
+    id: number,
+    code: string,
+  ) => `<div class="decklist-info"><div class="level">
+    <div><button aria-label="Copy"></button></div>
+    <div class="deck-text"><h2 class="deck-title"><a href="/deck/${id}">XL BUU Egg DK</a><span>${code}</span></h2></div>
+    <div class="level-right"></div></div></div>`;
+  const code = 'B'.repeat(50);
+  const { document, Event, translator } = setupDOM(
+    t,
+    `<main>${entry(1, 'A'.repeat(50))}${entry(2, code)}</main>`,
+  );
+  const writes: string[] = [];
+  const clear = installDeckCopyButtonTranslation(
+    () => true,
+    (text) => writes.push(text),
+  );
+  translator.translate(document);
+  const button = document.querySelectorAll('button')[1];
+  const click = () =>
+    button.dispatchEvent(
+      new Event('click', { bubbles: true, cancelable: true }),
+    );
+  assert.equal(click(), false);
+  assert.deepEqual(writes, [
+    `### XL蛋DK\n${code}\n### You can view this deck at https://www.hsguru.com/deck/2`,
+  ]);
+  clear();
+  const container = button.closest('.decklist-info')!;
+  const secondCode = document.createElement('span');
+  secondCode.textContent = 'C'.repeat(60);
+  container.querySelector('h2')!.append(secondCode);
+  assert.equal(click(), true);
+  secondCode.remove();
+  const extra = document.createElement('h2');
+  extra.textContent = 'Decks';
+  container.append(extra);
+  assert.equal(click(), true);
+  extra.replaceWith(document.querySelector('h2')!);
+  assert.equal(click(), true);
+  assert.equal(writes.length, 1);
 });
 
 test('the real copy button copies a rune-free decorated title and honors the toggle', (t) => {

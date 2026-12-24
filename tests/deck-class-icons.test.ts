@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { parseHTML } from 'linkedom';
-import { classEmblems } from '../src/data/class-emblems';
-import { createDeckClassIconUpdater } from '../src/deck-class-icons';
-import { classIconNames, dictionary } from '../src/i18n/dictionary';
-import { createDeckRuneIcons } from '../src/i18n/rune-icons';
-import { installTestGlobals } from './helpers/card-localization';
-import { assertTransparentWebpIcons } from './helpers/webp';
+import { classEmblems } from '../src/data/class-emblems.ts';
+import { createDeckClassIconUpdater } from '../src/deck-class-icons.ts';
+import { classIconNames, dictionary } from '../src/i18n/dictionary.ts';
+import { createDeckRuneIcons } from '../src/i18n/rune-icons.ts';
+import { installTestGlobals } from './helpers/card-localization.ts';
+import { assertTransparentWebpIcons } from './helpers/webp.ts';
 
 const visibleTip = (document: Document) =>
   document.querySelector<HTMLElement>(

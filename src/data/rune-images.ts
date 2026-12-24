@@ -1,4 +1,4 @@
-import type { DeckRune } from '../i18n/deck-names';
+import type { DeckRune } from '../i18n/deck-names.ts';
 
 // 炉石传说 37.2.258741 的 CardRunes_DeathKnight 图集，保留符文纹样。
 // 48×48 透明 WebP，质量 75。

@@ -1,3 +1,3 @@
-import { installHsguruZhCn } from './runtime';
+import { installHsguruZhCn } from './runtime.ts';
 
 installHsguruZhCn();

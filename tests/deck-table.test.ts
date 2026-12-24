@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { translateCardLabelByHref } from '../src/i18n/card-text';
-import { dictionary } from '../src/i18n/dictionary';
-import { translateDurationValue } from '../src/i18n/dynamic-rules';
-import { translateText } from '../src/i18n/text';
+import { translateCardLabelByHref } from '../src/i18n/card-text.ts';
+import { dictionary } from '../src/i18n/dictionary.ts';
+import { translateDurationValue } from '../src/i18n/dynamic-rules.ts';
+import { translateText } from '../src/i18n/text.ts';
 
 test('translates table view controls, tooltips and separate statistic labels', () => {
   const expected = {
@@ -54,6 +54,7 @@ test('translates card labels by dbf id while preserving count, type and mana', (
     translateCardLabelByHref(source, href, names, dictionary, {
       Cannonmaster: '火炮长',
     });
+  assert.equal(translate(' Cannonmaster\n'), ' 火炮长\n');
   assert.equal(translate(' 2x Cannonmaster\n'), ' 2x 火炮长\n');
   assert.equal(translate('1x Cannonmaster', '/card/999'), '1x Cannonmaster');
   assert.equal(
