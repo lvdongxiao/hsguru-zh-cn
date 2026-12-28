@@ -1068,6 +1068,11 @@ test('translates archetype detail page headings and tabs', () => {
     '随从萨（标准模式）数据',
   );
   assert.equal(translateText('Replays Stats', siteDictionary), '对局回放数据');
+  assert.equal(translateText('Most Played', siteDictionary), '对局数最多');
+  assert.equal(translateText('Highest Winrate', siteDictionary), '胜率最高');
+  for (const text of ['Most Played Cards', 'View all → more']) {
+    assert.equal(translateText(text, siteDictionary), text);
+  }
 });
 
 test('translates card detail page links, fields, and values', () => {

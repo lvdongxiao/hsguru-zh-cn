@@ -38,6 +38,7 @@ const wordTranslations: Readonly<Record<string, string>> = {
   Amalgam: '融合怪',
   Control: '控制',
   Midrange: '中速',
+  Hybrid: '混合',
   Combo: '组合技',
   Discard: '弃牌',
   Quest: '任务',

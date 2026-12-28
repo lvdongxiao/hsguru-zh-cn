@@ -53,7 +53,7 @@ function deckClassStyles(): string {
   `;
 }
 
-/** LiveView 在套牌列表和详情页间跳转时复用样式。 */
+/** LiveView 在首页、套牌类型页、套牌列表和详情页间跳转时复用样式。 */
 export function createDeckClassIconUpdater() {
   let style: HTMLStyleElement | undefined;
   const updateTooltip = createDeckIconTooltip((target) => {
@@ -68,10 +68,11 @@ export function createDeckClassIconUpdater() {
   });
 
   return (enabled: boolean) => {
-    if (
-      !enabled ||
-      !/^\/(?:decks|deck\/\d+)\/?$/.test(window.location.pathname)
-    ) {
+    const { pathname } = window.location;
+    const showEmblems =
+      pathname === '/' ||
+      /^\/(?:decks|deck\/\d+|archetype\/[^/]+)\/?$/.test(pathname);
+    if (!enabled || !showEmblems) {
       style?.remove();
       style = undefined;
     } else if (!style?.isConnected) {

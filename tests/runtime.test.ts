@@ -361,12 +361,68 @@ test('deck emblems load on direct detail visits and ignore unrelated routes', as
     '/deck/abc',
     '/deck/',
     '/decks/other',
+    '/archetype/',
+    '/archetype/Quest%20Priest/cards',
   ]) {
     window.location.pathname = path;
     runtime.document.querySelector('main')!.textContent = path;
     await settle();
     assert.equal(styles().length, 0, path);
   }
+});
+
+test('translates loading and refreshed archetype recommendations with the deck emblem', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const runtime = setupRuntime(
+    t,
+    createCardCache(),
+    '/archetype/C%27Thun%20DH?format=2',
+  );
+  const { document } = runtime;
+  const panel = document.createElement('div');
+  panel.id = 'archetype_top_decks';
+  panel.innerHTML = '<div>Loading top decks...</div>';
+  document.querySelector('main')!.append(panel);
+  await settle();
+  assert.equal(panel.textContent, '正在加载热门套牌…');
+
+  const href = '/decks?order_by=total&player_deck_archetype[]=C%27Thun+DH';
+  panel.innerHTML = `<section id="archetype_top_decks_popular">
+    <div><div class="subtitle">Most Played & Highest Winrate</div>
+      <a href="${href}"> View all → </a></div>
+    <div class="decklist-info demonhunter"><div class="level is-mobile">
+      <div><button data-clipboard-text="### C'Thun DH"></button></div>
+      <div class="level-left deck-text"><h2 class="deck-title"><a href="/deck/1">C'Thun DH</a></h2></div>
+      <div class="level-right"></div>
+    </div></div>
+  </section>`;
+  const original = panel.innerHTML;
+  await settle();
+  assert.equal(
+    panel.querySelector('.subtitle')!.textContent,
+    '对局数最多且胜率最高',
+  );
+  const link = panel.querySelector('a')!;
+  assert.equal(link.textContent, ' 查看全部 → ');
+  assert.equal(link.getAttribute('href'), href);
+  assert.equal(panel.querySelector('.deck-title')!.textContent, '克苏恩瞎');
+  assert.equal(
+    panel.querySelector('button')!.getAttribute('data-clipboard-text'),
+    "### C'Thun DH",
+  );
+  panel
+    .querySelector('.level-right')!
+    .dispatchEvent(
+      new document.defaultView!.Event('mouseover', { bubbles: true }),
+    );
+  t.mock.timers.tick(150);
+  assert.equal(
+    document.querySelector('[role="tooltip"]')?.textContent,
+    '恶魔猎手',
+  );
+  runtime.clickMenu('切换为英文');
+  assert.equal(panel.innerHTML, original);
+  assert.equal(document.querySelector('[role="tooltip"]'), null);
 });
 
 test('clears the old tooltip when a grid entry changes only its class', async (t) => {
@@ -398,16 +454,15 @@ test('clears the old tooltip when a grid entry changes only its class', async (t
   assert.equal(tooltip()?.textContent, '猎人');
 });
 
-test('deck emblems survive list to detail navigation and the translation toggle', async (t) => {
+test('deck emblems survive homepage, list and detail navigation and the translation toggle', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const runtime = setupRuntime(t, createCardCache(), '/');
   const { document } = runtime;
   const styles = () =>
     document.querySelectorAll('style[data-hsguru-zh-deck-classes]');
   await settle();
-  assert.equal(styles().length, 0);
+  assert.equal(styles().length, 1);
 
-  window.location.pathname = '/decks';
   const main = document.querySelector('main')!;
   main.innerHTML = `<div class="decklist-info deathknight"><div class="level is-mobile">
     <div><button data-clipboard-text="### XL BUU Egg DK" phx-click="copy"></button></div>
@@ -451,7 +506,11 @@ test('deck emblems survive list to detail navigation and the translation toggle'
   runtime.clickMenu('切换为中文');
   await settle();
   assert.equal(styles().length, 1);
-  const listStyle = styles()[0];
+  const homeStyle = styles()[0];
+  window.location.pathname = '/decks';
+  main.innerHTML = original;
+  await settle();
+  assert.equal(styles()[0], homeStyle);
   window.location.pathname = '/deck/1';
   main.innerHTML = original.replace(
     'href="/deck/1"',
@@ -459,14 +518,18 @@ test('deck emblems survive list to detail navigation and the translation toggle'
   );
   await settle();
   assert.equal(styles().length, 1);
-  assert.equal(styles()[0], listStyle);
+  assert.equal(styles()[0], homeStyle);
   assert.equal(main.querySelectorAll('a img').length, 3);
   window.location.pathname = '/decks';
   main.innerHTML = original;
   await settle();
-  assert.equal(styles()[0], listStyle);
+  assert.equal(styles()[0], homeStyle);
   window.location.pathname = '/decks/other';
   main.textContent = 'Home';
   await settle();
   assert.equal(styles().length, 0);
+  window.location.pathname = '/';
+  main.innerHTML = original;
+  await settle();
+  assert.equal(styles().length, 1);
 });

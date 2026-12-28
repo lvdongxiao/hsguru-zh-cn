@@ -211,9 +211,11 @@ test('keeps new archetype aliases within exact token boundaries', () => {
   assert.equal(translateDeckName('mother Hunter'), 'mother猎');
   assert.equal(translateDeckName('CaprioDis Warrior'), 'CaprioDis战');
   assert.equal(translateDeckName('Capriodi Warrior'), 'Capriodi战');
+  assert.equal(translateDeckName('Hybrids Warrior'), 'Hybrids战');
 });
 
 test('translates current HSGuru shorthand names', () => {
+  assert.equal(translateDeckName('Hybrid Warrior'), '混合战');
   assert.equal(translateDeckName('AYAYA Rogue'), '艾雅贼');
   assert.equal(translateDeckName('Zee Shaman'), '随从萨');
   assert.equal(translateDeckName('XL Rafaamlock'), 'XL拉法姆术');
