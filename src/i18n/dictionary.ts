@@ -612,6 +612,8 @@ export const dictionary: Readonly<Record<string, string>> = {
   Date: '日期',
   Duration: '时长',
   Turns: '回合数',
+  'Avg Turns': '平均回合数',
+  'Avg Duration': '平均时长',
   'Climbing Speed': '上分速度',
   'Seed Weights': '按热度填充权重',
   'Reset Weights': '重置权重',

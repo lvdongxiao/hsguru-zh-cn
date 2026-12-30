@@ -508,6 +508,45 @@ test('restores deck filters and translates updated limits without changing filte
   assert.equal(dust.textContent, '≤ 1,600 Dust');
 });
 
+test('translates deck summary labels and units and restores the latest values', (t) => {
+  const { document, translator } = setupDOM(
+    t,
+    `<main><div id="deck_summary_stats">
+      <div id="deck_summary_turns"><span>7.9</span><span> Avg Turns </span></div>
+      <div id="deck_summary_duration"><span> 6.7m </span><span>Avg Duration</span></div>
+      <div id="deck_summary_climbing_speed"><span>1.6⭐/h</span><span>Climbing Speed</span></div>
+    </div><span>6.7m</span><span>1.6⭐/h</span></main>`,
+    '/deck/43304272',
+  );
+  const root = document.querySelector('main')!;
+  const original = root.innerHTML;
+  translator.translate(root);
+  assert.deepEqual(
+    [...root.querySelectorAll('span')].map((span) => span.textContent),
+    [
+      '7.9',
+      ' 平均回合数 ',
+      ' 6.7 分钟 ',
+      '平均时长',
+      '1.6⭐/小时',
+      '上分速度',
+      '6.7m',
+      '1.6⭐/h',
+    ],
+  );
+  translator.restore(root);
+  assert.equal(root.innerHTML, original);
+
+  translator.translate(root);
+  const duration = root.querySelector('#deck_summary_duration span')!
+    .firstChild as Text;
+  duration.data = '8m';
+  translator.translate(duration);
+  assert.equal(duration.data, '8 分钟');
+  translator.restore(root);
+  assert.equal(duration.data, '8m');
+});
+
 test('translates deck grid card counts and class icon alt text only in their own contexts', (t) => {
   const { document, translator } = setupDOM(
     t,

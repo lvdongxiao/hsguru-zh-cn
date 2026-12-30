@@ -12,6 +12,7 @@ import {
   matchFormLabels,
 } from './dictionary.ts';
 import {
+  translateClimbingSpeedValue,
   translateDeckSheetEditTitle,
   translateDurationValue,
   translateFavoriteSearchDetail,
@@ -378,11 +379,15 @@ export class PageTranslator {
     const translated = translateText(original, this.#resources.dictionary);
     if (translated !== original) return translated;
 
+    const summaryId = parent.parentElement?.id;
+    if (summaryId === 'deck_summary_climbing_speed')
+      return translateClimbingSpeedValue(original);
     if (
-      parent.closest('#deck_stats_container table') &&
-      ['duration', '时长'].includes(
-        parent.nextElementSibling?.textContent?.trim() ?? '',
-      )
+      summaryId === 'deck_summary_duration' ||
+      (parent.closest('#deck_stats_container table') &&
+        ['duration', '时长'].includes(
+          parent.nextElementSibling?.textContent?.trim() ?? '',
+        ))
     ) {
       const duration = translateDurationValue(original);
       if (duration !== original) return duration;

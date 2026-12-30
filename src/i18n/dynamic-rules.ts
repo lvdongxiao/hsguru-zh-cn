@@ -45,6 +45,10 @@ export function translateDurationValue(source: string): string {
   return source.replace(/^(\s*)(\d+(?:\.\d+)?)m(\s*)$/, '$1$2 分钟$3');
 }
 
+export function translateClimbingSpeedValue(source: string): string {
+  return source.replace(/^(\s*-?\d+(?:\.\d+)?⭐)\/h(\s*)$/, '$1/小时$2');
+}
+
 /** 翻译包含数字、时间、赛季等变量的受控界面文案。 */
 export function translateDynamicText(
   content: string,
