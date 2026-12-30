@@ -69,6 +69,8 @@ test('matches only the grid title end and existing table class image, including 
   assert.ok(gridStyle.style.background.includes('var(--hsguru-zh-emblem)'));
   assert.equal(tableStyle.style.width, '24px');
   assert.equal(tableStyle.style.height, '24px');
+  assert.equal(tableStyle.style.getPropertyValue('max-width'), '24px');
+  assert.equal(tableStyle.style.getPropertyValue('max-height'), '24px');
   for (const [name, url] of Object.entries(classEmblems)) {
     grid.className = `decklist-info ${name}`;
     hero.setAttribute('src', `/images/icons/${name}.png`);

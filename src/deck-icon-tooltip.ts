@@ -72,7 +72,11 @@ export function createDeckIconTooltip(
       tip.hidden = false;
       if (!tip.isConnected) document.body.append(tip);
       const { width, height } = tip.getBoundingClientRect();
-      const center = rect.left + (rect.width - width) / 2;
+      // 查看器右侧还包含移除按钮，提示对准左侧的方形徽记。
+      const anchorWidth = icon.matches('.level-right:has(> button.delete)')
+        ? rect.height
+        : rect.width;
+      const center = rect.left + (anchorWidth - width) / 2;
       const gap = 6;
       const above = rect.top - height - gap;
       const top = above >= gap ? above : rect.bottom + gap;

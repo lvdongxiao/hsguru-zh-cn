@@ -360,6 +360,7 @@ test('deck emblems load on direct detail visits and ignore unrelated routes', as
     '/deck/123/edit',
     '/deck/abc',
     '/deck/',
+    '/deckviewer/other',
     '/decks/other',
     '/archetype/',
     '/archetype/Quest%20Priest/cards',
@@ -369,6 +370,95 @@ test('deck emblems load on direct detail visits and ignore unrelated routes', as
     await settle();
     assert.equal(styles().length, 0, path);
   }
+});
+
+test('translates viewer controls and keeps both layouts clear of the remove button', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const runtime = setupRuntime(
+    t,
+    createCardCache(),
+    '/deckviewer?view_mode=vertical',
+  );
+  const { document } = runtime;
+  const main = document.querySelector('main')!;
+  const copy = `<div><button data-clipboard-text="### C'Thun DH"></button></div>`;
+  const remove =
+    '<button class="delete" aria-label="Remove deck" phx-click="delete" phx-value-index="0"></button>';
+  main.innerHTML = `<form id="add_deck_form">
+    <a title="Highlight cards rotating out of Standard">Rotation</a>
+    <a title="Vertical View" href="?view_mode=vertical"><span> Vertical </span></a>
+    <a title="Horizontal View" href="?view_mode=horizontal"><span>Horizontal</span></a>
+    <a>HSDeckViewer</a></form>
+    <div class="decklist-info demonhunter"><div class="level is-mobile">
+      ${copy}<div class="level-left deck-text"><h2 class="deck-title">C'Thun DH</h2></div>
+      <div class="level-right">${remove}</div>
+    </div></div>`;
+  const original = main.innerHTML;
+  await settle();
+  assert.deepEqual(
+    [...main.querySelectorAll<HTMLAnchorElement>('form a')].map((a) => [
+      a.textContent,
+      a.title,
+    ]),
+    [
+      ['轮换', '高亮显示即将退出标准模式的卡牌'],
+      [' 纵向 ', '纵向视图'],
+      ['横向', '横向视图'],
+      ['HSDeckViewer', ''],
+    ],
+  );
+  const rules = Array.from(
+    document.querySelector<HTMLStyleElement>(
+      'style[data-hsguru-zh-deck-classes]',
+    )!.sheet!.cssRules,
+  ) as CSSStyleRule[];
+  const host = main.querySelector('.level-right')!;
+  const beforeDelete = rules.find((rule) => rule.style.order === '-1')!;
+  const flexible = rules.find((rule) => rule.style.flex)!;
+  assert.ok(host.matches(beforeDelete.selectorText.replace('::after', '')));
+  assert.ok(main.querySelector('.deck-text')!.matches(flexible.selectorText));
+  assert.equal(flexible.style.getPropertyValue('min-width'), '0');
+  const hover = (element: Element) => {
+    element.dispatchEvent(
+      new document.defaultView!.Event('mouseover', { bubbles: true }),
+    );
+    t.mock.timers.tick(150);
+    return document.querySelector('[role="tooltip"]:not([hidden])')
+      ?.textContent;
+  };
+  const checkButtons = () => {
+    const button = main.querySelector('.delete')!;
+    assert.equal(button.getAttribute('aria-label'), '移除套牌');
+    assert.equal(button.getAttribute('phx-click'), 'delete');
+    assert.equal(button.getAttribute('phx-value-index'), '0');
+    assert.equal(hover(button), undefined);
+    const clipboard = main.querySelector('[data-clipboard-text]')!;
+    assert.equal(
+      clipboard.getAttribute('data-clipboard-text'),
+      "### C'Thun DH",
+    );
+    assert.equal(hover(clipboard), undefined);
+  };
+  assert.equal(hover(host), '恶魔猎手');
+  checkButtons();
+  runtime.clickMenu('切换为英文');
+  assert.equal(main.innerHTML, original);
+  runtime.clickMenu('切换为中文');
+  window.location.search = '?view_mode=horizontal';
+  const row = `<div class="tw-flex tw-flex-1"><figure class="image"><img src="/images/icons/demonhunter.png"></figure>${copy}</div>`;
+  main.innerHTML = `<div class="tw-flex">${row}${remove}</div><div class="tw-flex">${row}</div>`;
+  const horizontal = main.innerHTML;
+  await settle();
+  const [icon, unrelated] = main.querySelectorAll('img');
+  assert.equal(hover(icon), '恶魔猎手');
+  checkButtons();
+  assert.equal(hover(unrelated), undefined);
+  runtime.clickMenu('切换为英文');
+  assert.equal(main.innerHTML, horizontal);
+  assert.equal(
+    document.querySelector('style[data-hsguru-zh-deck-classes]'),
+    null,
+  );
 });
 
 test('translates loading and refreshed archetype recommendations with the deck emblem', async (t) => {

@@ -3,16 +3,17 @@ import { createDeckIconTooltip } from './deck-icon-tooltip.ts';
 import { classIconNames, dictionary } from './i18n/dictionary.ts';
 import { lookupTranslation } from './i18n/lookup.ts';
 
-// 套牌网格和详情页共用标题栏末端的 .level-right。表格复用已有职业图片。
+// 纵向查看器和网格共用标题栏。横向查看器和表格复用已有职业图片。
 const grid = 'main .decklist-info:not(.dust-bar)';
 const right = '> .level:has(> .deck-text > .deck-title) > .level-right';
-const figure =
-  'main td .tw-flex:has(> div > button[data-clipboard-text]) > figure.image';
+const removeDeck = 'button.delete[phx-click="delete"]';
+const horizontalRow = `.tw-flex:has(> ${removeDeck}) > .tw-flex`;
+const figure = `main :is(td .tw-flex, ${horizontalRow}):has(> div > button[data-clipboard-text]) > figure.image`;
 const classImage = (name: string) => `img[src="/images/icons/${name}.png"]`;
 
 const emblems = Object.entries(classEmblems).map(([name, url]) => ({
   gridHost: `${grid}.${name} ${right}`,
-  tableImage: `${figure} > ${classImage(name)}`,
+  classImageSelector: `${figure} > ${classImage(name)}`,
   title: lookupTranslation(dictionary, classIconNames[name]),
   url,
 }));
@@ -20,10 +21,12 @@ const emblems = Object.entries(classEmblems).map(([name, url]) => ({
 function deckClassStyles(): string {
   const names = Object.keys(classEmblems);
   const images = `:is(${names.map(classImage).join(', ')})`;
+  const knownGrid = `${grid}:is(.${names.join(', .')})`;
+  const viewerLevel = `${knownGrid} > .level:has(> .level-right > ${removeDeck})`;
   const rules = emblems.map(
-    ({ gridHost, tableImage, url }) => `
+    ({ gridHost, classImageSelector, url }) => `
     ${gridHost}::after,
-    ${tableImage} {
+    ${classImageSelector} {
       --hsguru-zh-emblem: url("${url}");
     }`,
   );
@@ -31,7 +34,7 @@ function deckClassStyles(): string {
   // 伪元素用背景图，避免原图按固有尺寸溢出标题栏。
   return `
     ${rules.join('\n')}
-    ${grid}:is(.${names.join(', .')}) ${right}::after {
+    ${knownGrid} ${right}::after {
       content: "";
       background: var(--hsguru-zh-emblem) center / contain no-repeat;
       display: block;
@@ -39,6 +42,21 @@ function deckClassStyles(): string {
       height: 22px;
       margin-inline: 1px;
       pointer-events: none;
+    }
+    /* 纵向查看器的名称有固定宽度，给两侧按钮和徽记留出空间。 */
+    ${viewerLevel} {
+      column-gap: 5px;
+    }
+    ${viewerLevel} > .deck-text {
+      flex: 1 1 0;
+      min-width: 0;
+    }
+    ${viewerLevel} > .deck-text > .deck-title {
+      text-overflow: ellipsis;
+    }
+    ${viewerLevel} > .level-right::after {
+      order: -1;
+      margin-inline-end: 5px;
     }
     ${figure}:has(> ${images}) {
       order: 1;
@@ -49,11 +67,14 @@ function deckClassStyles(): string {
       content: var(--hsguru-zh-emblem);
       width: 24px;
       height: 24px;
+      /* 原图加载失败时，Chrome 可能按替换图片的固有尺寸显示。 */
+      max-width: 24px;
+      max-height: 24px;
     }
   `;
 }
 
-/** LiveView 在首页、套牌类型页、套牌列表和详情页间跳转时复用样式。 */
+/** LiveView 在各套牌页面间跳转时复用样式。 */
 export function createDeckClassIconUpdater() {
   let style: HTMLStyleElement | undefined;
   const updateTooltip = createDeckIconTooltip((target) => {
@@ -62,8 +83,8 @@ export function createDeckClassIconUpdater() {
       !target.matches('.level-right, figure.image > img')
     )
       return;
-    return emblems.find(({ gridHost, tableImage }) =>
-      target.matches(target.tagName === 'IMG' ? tableImage : gridHost),
+    return emblems.find(({ gridHost, classImageSelector }) =>
+      target.matches(target.tagName === 'IMG' ? classImageSelector : gridHost),
     )?.title;
   });
 
@@ -71,7 +92,7 @@ export function createDeckClassIconUpdater() {
     const { pathname } = window.location;
     const showEmblems =
       pathname === '/' ||
-      /^\/(?:decks|deck\/\d+|archetype\/[^/]+)\/?$/.test(pathname);
+      /^\/(?:decks|deckviewer|deck\/\d+|archetype\/[^/]+)\/?$/.test(pathname);
     if (!enabled || !showEmblems) {
       style?.remove();
       style = undefined;
