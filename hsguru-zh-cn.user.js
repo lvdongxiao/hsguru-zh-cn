@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         HSGuru 中文助手
 // @namespace    https://github.com/lvdongxiao/hsguru-zh-cn
-// @version      26.3.4
+// @version      26.3.5
 // @description  HSGuru 炉石传说汉化助手，提供简体中文界面、套牌名称翻译、简中卡图及环境数据图表翻译。
 // @author       lvdongxiao
 // @homepageURL  https://github.com/lvdongxiao/hsguru-zh-cn
@@ -179,6 +179,7 @@
     Amalgam: "融合怪",
     Control: "控制",
     Midrange: "中速",
+    Hybrid: "混合",
     Combo: "组合技",
     Discard: "弃牌",
     Quest: "任务",
@@ -548,6 +549,9 @@
   }
   function translateDurationValue(source) {
     return source.replace(/^(\s*)(\d+(?:\.\d+)?)m(\s*)$/, "$1$2 分钟$3");
+  }
+  function translateClimbingSpeedValue(source) {
+    return source.replace(/^(\s*-?\d+(?:\.\d+)?⭐)\/h(\s*)$/, "$1/小时$2");
   }
   function translateDynamicText(content, dictionary2) {
     let match;
@@ -1325,7 +1329,8 @@
         tip.hidden = false;
         if (!tip.isConnected) document.body.append(tip);
         const { width, height } = tip.getBoundingClientRect();
-        const center = rect.left + (rect.width - width) / 2;
+        const anchorWidth = icon.matches(".level-right:has(> button.delete)") ? rect.height : rect.width;
+        const center = rect.left + (anchorWidth - width) / 2;
         const gap = 6;
         const above = rect.top - height - gap;
         const top = above >= gap ? above : rect.bottom + gap;
@@ -1564,7 +1569,13 @@
     "Hearthstone DeckBuilder": "炉石传说套牌构筑器",
     "Paste deckcode or link": "粘贴套牌代码或链接",
     "Copy Link": "复制链接",
+    Vertical: "纵向",
+    Horizontal: "横向",
+    "Vertical View": "纵向视图",
+    "Horizontal View": "横向视图",
+    "Remove deck": "移除套牌",
     "Show Rotation": "显示轮换",
+    "Highlight cards rotating out of Standard": "高亮显示即将退出标准模式的卡牌",
     "Stop Comparing": "停止比较",
     "Class Sort": "按职业排序",
     "Compare to": "对比",
@@ -1901,6 +1912,11 @@
     "Not Drawn Impact": "未抽到胜率差",
     "Kept Impact": "留牌胜率差",
     "Archetype Stats": "套牌类型数据",
+    "Loading top decks...": "正在加载热门套牌…",
+    "Most Played": "对局数最多",
+    "Highest Winrate": "胜率最高",
+    "Most Played & Highest Winrate": "对局数最多且胜率最高",
+    "View all →": "查看全部 →",
     "Archetype Replays": "套牌类型对局回放",
     "Replays Stats": "对局回放数据",
     Stats: "数据",
@@ -1919,6 +1935,8 @@
     Date: "日期",
     Duration: "时长",
     Turns: "回合数",
+    "Avg Turns": "平均回合数",
+    "Avg Duration": "平均时长",
     "Climbing Speed": "上分速度",
     "Seed Weights": "按热度填充权重",
     "Reset Weights": "重置权重",
@@ -2090,27 +2108,31 @@
   // src/deck-class-icons.ts
   var grid = "main .decklist-info:not(.dust-bar)";
   var right = "> .level:has(> .deck-text > .deck-title) > .level-right";
-  var figure = "main td .tw-flex:has(> div > button[data-clipboard-text]) > figure.image";
+  var removeDeck = 'button.delete[phx-click="delete"]';
+  var horizontalRow = `.tw-flex:has(> ${removeDeck}) > .tw-flex`;
+  var figure = `main :is(td .tw-flex, ${horizontalRow}):has(> div > button[data-clipboard-text]) > figure.image`;
   var classImage = (name) => `img[src="/images/icons/${name}.png"]`;
   var emblems = Object.entries(classEmblems).map(([name, url]) => ({
     gridHost: `${grid}.${name} ${right}`,
-    tableImage: `${figure} > ${classImage(name)}`,
+    classImageSelector: `${figure} > ${classImage(name)}`,
     title: lookupTranslation(dictionary, classIconNames[name]),
     url
   }));
   function deckClassStyles() {
     const names = Object.keys(classEmblems);
     const images = `:is(${names.map(classImage).join(", ")})`;
+    const knownGrid = `${grid}:is(.${names.join(", .")})`;
+    const viewerLevel = `${knownGrid} > .level:has(> .level-right > ${removeDeck})`;
     const rules = emblems.map(
-      ({ gridHost, tableImage, url }) => `
+      ({ gridHost, classImageSelector, url }) => `
     ${gridHost}::after,
-    ${tableImage} {
+    ${classImageSelector} {
       --hsguru-zh-emblem: url("${url}");
     }`
     );
     return `
     ${rules.join("\n")}
-    ${grid}:is(.${names.join(", .")}) ${right}::after {
+    ${knownGrid} ${right}::after {
       content: "";
       background: var(--hsguru-zh-emblem) center / contain no-repeat;
       display: block;
@@ -2118,6 +2140,21 @@
       height: 22px;
       margin-inline: 1px;
       pointer-events: none;
+    }
+    /* 纵向查看器的名称有固定宽度，给两侧按钮和徽记留出空间。 */
+    ${viewerLevel} {
+      column-gap: 5px;
+    }
+    ${viewerLevel} > .deck-text {
+      flex: 1 1 0;
+      min-width: 0;
+    }
+    ${viewerLevel} > .deck-text > .deck-title {
+      text-overflow: ellipsis;
+    }
+    ${viewerLevel} > .level-right::after {
+      order: -1;
+      margin-inline-end: 5px;
     }
     ${figure}:has(> ${images}) {
       order: 1;
@@ -2128,6 +2165,9 @@
       content: var(--hsguru-zh-emblem);
       width: 24px;
       height: 24px;
+      /* 原图加载失败时，Chrome 可能按替换图片的固有尺寸显示。 */
+      max-width: 24px;
+      max-height: 24px;
     }
   `;
   }
@@ -2137,11 +2177,13 @@
       if (!style?.isConnected || !target.matches(".level-right, figure.image > img"))
         return;
       return emblems.find(
-        ({ gridHost, tableImage }) => target.matches(target.tagName === "IMG" ? tableImage : gridHost)
+        ({ gridHost, classImageSelector }) => target.matches(target.tagName === "IMG" ? classImageSelector : gridHost)
       )?.title;
     });
     return (enabled) => {
-      if (!enabled || !/^\/(?:decks|deck\/\d+)\/?$/.test(window.location.pathname)) {
+      const { pathname } = window.location;
+      const showEmblems = pathname === "/" || /^\/(?:decks|deckviewer|deck\/\d+|archetype\/[^/]+)\/?$/.test(pathname);
+      if (!enabled || !showEmblems) {
         style?.remove();
         style = void 0;
       } else if (!style?.isConnected) {
@@ -2445,7 +2487,10 @@
       }
       const translated = translateText(original, this.#resources.dictionary);
       if (translated !== original) return translated;
-      if (parent.closest("#deck_stats_container table") && ["duration", "时长"].includes(
+      const summaryId = parent.parentElement?.id;
+      if (summaryId === "deck_summary_climbing_speed")
+        return translateClimbingSpeedValue(original);
+      if (summaryId === "deck_summary_duration" || parent.closest("#deck_stats_container table") && ["duration", "时长"].includes(
         parent.nextElementSibling?.textContent?.trim() ?? ""
       )) {
         const duration = translateDurationValue(original);
